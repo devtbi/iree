@@ -1609,6 +1609,25 @@ void SetupHalBindings(nanobind::module_ m) {
       .export_values();
 
   py::class_<HalDevice>(m, "HalDevice")
+      .def_prop_ro("driver_name",
+                   [](HalDevice& self) {
+                     iree_string_view_t id = iree_hal_device_id(self.raw_ptr());
+                     return py::str(id.data, id.size);
+                   })
+      .def(
+          "query_i64",
+          [](HalDevice& self, const std::string& category,
+             const std::string& key) {
+            int64_t value = 0;
+            CheckApiStatus(
+                iree_hal_device_query_i64(
+                    self.raw_ptr(),
+                    iree_make_string_view(category.data(), category.size()),
+                    iree_make_string_view(key.data(), key.size()), &value),
+                "Error querying device");
+            return value;
+          },
+          py::arg("category"), py::arg("key"))
       .def_prop_ro(
           "allocator",
           [](HalDevice& self) {

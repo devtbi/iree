@@ -461,8 +461,9 @@ IREE_API_EXPORT void iree_hal_device_retain(iree_hal_device_t* device);
 IREE_API_EXPORT void iree_hal_device_release(iree_hal_device_t* device);
 
 // Returns the device identifier.
-// This identifier may vary based on the runtime device type; for example, a
-// Vulkan device may return `vulkan-v1.1` or `vulkan-v1.2-spec1`.
+// Devices created by a registered driver return the name of that driver, such
+// as `vulkan` or `local-task`. Code that creates or wraps a device without a
+// driver chooses the identifier itself.
 IREE_API_EXPORT iree_string_view_t
 iree_hal_device_id(iree_hal_device_t* device);
 
@@ -533,6 +534,16 @@ iree_status_t iree_hal_device_trim(iree_hal_device_t* device);
 //   hal.device.feature :: some-pattern-*
 //   hal.device.architecture :: some-pattern-*
 //   hal.executable.format :: some-pattern-*
+//   hal.device.dlpack :: device_ordinal
+//     Ordinal of the physical device in the native API, which is the device id
+//     DLPack uses: a CUDA or HIP device ordinal, the index among all visible
+//     HSA GPU agents, or the index in the list of Vulkan or Metal devices. 0
+//     for CPU devices. The HSA index can differ from the HIP ordinal if
+//     HIP_VISIBLE_DEVICES is set, as HSA does not apply it.
+//     Passing the ordinal as the device path selects the same device again on
+//     drivers with device paths. It is not always the position in
+//     iree_hal_driver_query_available_devices. NOT_FOUND if the ordinal is
+//     unknown or the device spans multiple physical devices.
 //
 // Returned values must remain the same for the lifetime of the device as
 // callers may cache them to avoid redundant calls.

@@ -60,6 +60,8 @@ typedef struct iree_hal_metal_device_t {
   iree_atomic_int64_t epoch;
 
   id<MTLDevice> device;
+  // Index in the list of Metal devices or UINT32_MAX if unknown.
+  uint32_t device_ordinal;
   // We only expose one single command queue for now. This simplifies synchronization.
   // We can relax this to support multiple queues when needed later.
   id<MTLCommandQueue> queue;
@@ -126,8 +128,9 @@ const iree_hal_metal_device_params_t* iree_hal_metal_device_params(
 
 static iree_status_t iree_hal_metal_device_create_internal(
     iree_string_view_t identifier, const iree_hal_metal_device_params_t* params,
-    id<MTLDevice> metal_device, const iree_hal_device_create_params_t* create_params,
-    iree_allocator_t host_allocator, iree_hal_device_t** out_device) {
+    id<MTLDevice> metal_device, uint32_t device_ordinal,
+    const iree_hal_device_create_params_t* create_params, iree_allocator_t host_allocator,
+    iree_hal_device_t** out_device) {
   iree_hal_metal_device_t* device = NULL;
 
   iree_host_size_t total_size = iree_sizeof_struct(*device) + identifier.size;
@@ -150,6 +153,7 @@ static iree_status_t iree_hal_metal_device_create_internal(
     return status;
   }
 
+  device->device_ordinal = device_ordinal;
   device->device = [metal_device retain];                            // +1
   id<MTLCommandQueue> metal_queue = [metal_device newCommandQueue];  // +1
   device->queue = metal_queue;
@@ -195,7 +199,7 @@ static iree_status_t iree_hal_metal_device_create_internal(
 
 iree_status_t iree_hal_metal_device_create(iree_string_view_t identifier,
                                            const iree_hal_metal_device_params_t* params,
-                                           id<MTLDevice> device,
+                                           id<MTLDevice> device, uint32_t device_ordinal,
                                            const iree_hal_device_create_params_t* create_params,
                                            iree_allocator_t host_allocator,
                                            iree_hal_device_t** out_device) {
@@ -205,7 +209,7 @@ iree_status_t iree_hal_metal_device_create(iree_string_view_t identifier,
   IREE_TRACE_ZONE_BEGIN(z0);
 
   iree_status_t status = iree_hal_metal_device_create_internal(
-      identifier, params, device, create_params, host_allocator, out_device);
+      identifier, params, device, device_ordinal, create_params, host_allocator, out_device);
 
   IREE_TRACE_ZONE_END(z0);
   return status;
@@ -292,6 +296,15 @@ static iree_status_t iree_hal_metal_device_query_i64(iree_hal_device_t* base_dev
 
   if (iree_string_view_equal(category, IREE_SV("hal.device.id"))) {
     *out_value = iree_string_view_match_pattern(device->identifier, key) ? 1 : 0;
+    return iree_ok_status();
+  }
+
+  if (iree_string_view_equal(category, IREE_SV("hal.device.dlpack")) &&
+      iree_string_view_equal(key, IREE_SV("device_ordinal"))) {
+    if (device->device_ordinal == UINT32_MAX) {
+      return iree_make_status(IREE_STATUS_NOT_FOUND, "device ordinal is unknown");
+    }
+    *out_value = device->device_ordinal;
     return iree_ok_status();
   }
 

@@ -626,6 +626,15 @@ static iree_status_t iree_hal_vulkan_logical_device_query_i64(
         iree_string_view_match_pattern(device->identifier, key) ? 1 : 0;
     return iree_ok_status();
   }
+  if (iree_string_view_equal(category, IREE_SV("hal.device.dlpack")) &&
+      iree_string_view_equal(key, IREE_SV("device_ordinal"))) {
+    if (device->physical_device.ordinal == UINT32_MAX) {
+      return iree_make_status(IREE_STATUS_NOT_FOUND,
+                              "device ordinal is unknown");
+    }
+    *out_value = device->physical_device.ordinal;
+    return iree_ok_status();
+  }
   if (iree_string_view_equal(category, IREE_SV("hal.executable.format"))) {
     *out_value =
         iree_hal_vulkan_executable_format_supported(
@@ -2192,6 +2201,27 @@ iree_status_t iree_hal_vulkan_logical_device_create_by_path(
       create_params, host_allocator, out_device);
 }
 
+// Returns the ordinal |physical_device| has in the list of physical devices of
+// |instance| in |out_ordinal| or UINT32_MAX if it is not in the list.
+static iree_status_t iree_hal_vulkan_find_physical_device_ordinal(
+    const iree_hal_vulkan_instance_t* instance,
+    VkPhysicalDevice physical_device, iree_allocator_t host_allocator,
+    uint32_t* out_ordinal) {
+  *out_ordinal = UINT32_MAX;
+  uint32_t physical_device_count = 0;
+  VkPhysicalDevice* physical_devices = NULL;
+  IREE_RETURN_IF_ERROR(iree_hal_vulkan_enumerate_physical_device_handles(
+      instance, host_allocator, &physical_device_count, &physical_devices));
+  for (uint32_t i = 0; i < physical_device_count; ++i) {
+    if (physical_devices[i] == physical_device) {
+      *out_ordinal = i;
+      break;
+    }
+  }
+  iree_allocator_free(host_allocator, physical_devices);
+  return iree_ok_status();
+}
+
 IREE_API_EXPORT iree_status_t iree_hal_vulkan_wrap_device(
     iree_string_view_t identifier,
     const iree_hal_vulkan_device_options_t* options,
@@ -2230,12 +2260,18 @@ IREE_API_EXPORT iree_status_t iree_hal_vulkan_wrap_device(
   iree_status_t status = iree_hal_vulkan_libvulkan_load_instance_syms(
       &instance_syms->libvulkan, instance, &wrapped_instance.syms);
 
+  uint32_t physical_device_ordinal = UINT32_MAX;
+  if (iree_status_is_ok(status)) {
+    status = iree_hal_vulkan_find_physical_device_ordinal(
+        &wrapped_instance, physical_device, host_allocator,
+        &physical_device_ordinal);
+  }
   iree_hal_vulkan_physical_device_snapshot_t snapshot;
   memset(&snapshot, 0, sizeof(snapshot));
   if (iree_status_is_ok(status)) {
     status = iree_hal_vulkan_physical_device_snapshot_initialize(
-        &wrapped_instance, physical_device, /*ordinal=*/0, host_allocator,
-        &snapshot);
+        &wrapped_instance, physical_device, physical_device_ordinal,
+        host_allocator, &snapshot);
   }
   iree_hal_vulkan_device_plan_t device_plan;
   if (iree_status_is_ok(status)) {

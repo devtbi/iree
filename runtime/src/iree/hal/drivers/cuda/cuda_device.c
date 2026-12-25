@@ -61,6 +61,8 @@ typedef struct iree_hal_cuda_device_t {
 
   CUcontext cu_context;
   CUdevice cu_device;
+  // Ordinal in the list of CUDA devices or UINT32_MAX if unknown.
+  uint32_t device_ordinal;
   // TODO: Support multiple device streams.
   // The CUstream used to issue device kernels and allocations.
   CUstream dispatch_cu_stream;
@@ -552,6 +554,27 @@ static iree_status_t iree_hal_cuda_device_create_internal(
   return status;
 }
 
+// Returns the ordinal |device| has in the list of CUDA devices in |out_ordinal|
+// or UINT32_MAX if it is not in the list.
+static iree_status_t iree_hal_cuda_device_find_ordinal(
+    const iree_hal_cuda_dynamic_symbols_t* cuda_symbols, CUdevice device,
+    uint32_t* out_ordinal) {
+  *out_ordinal = UINT32_MAX;
+  int device_count = 0;
+  IREE_CUDA_RETURN_IF_ERROR(cuda_symbols, cuDeviceGetCount(&device_count),
+                            "cuDeviceGetCount");
+  for (int i = 0; i < device_count; ++i) {
+    CUdevice candidate = 0;
+    IREE_CUDA_RETURN_IF_ERROR(cuda_symbols, cuDeviceGet(&candidate, i),
+                              "cuDeviceGet");
+    if (candidate == device) {
+      *out_ordinal = (uint32_t)i;
+      break;
+    }
+  }
+  return iree_ok_status();
+}
+
 iree_status_t iree_hal_cuda_device_create(
     iree_hal_driver_t* driver, iree_string_view_t identifier,
     const iree_hal_cuda_device_params_t* params,
@@ -568,6 +591,12 @@ iree_status_t iree_hal_cuda_device_create(
   IREE_TRACE_ZONE_BEGIN(z0);
 
   iree_status_t status = iree_hal_cuda_device_check_params(params);
+
+  uint32_t device_ordinal = UINT32_MAX;
+  if (iree_status_is_ok(status)) {
+    status = iree_hal_cuda_device_find_ordinal(cuda_symbols, device,
+                                               &device_ordinal);
+  }
 
   // Get the main context for the device.
   CUcontext context = NULL;
@@ -600,6 +629,7 @@ iree_status_t iree_hal_cuda_device_create(
   if (iree_status_is_ok(status)) {
     iree_hal_cuda_device_t* cuda_device =
         iree_hal_cuda_device_cast(*out_device);
+    cuda_device->device_ordinal = device_ordinal;
     cuda_device->proactor_pool = create_params->proactor_pool;
     iree_async_proactor_pool_retain(cuda_device->proactor_pool);
     iree_atomic_store(&cuda_device->epoch, 0, iree_memory_order_relaxed);
@@ -778,6 +808,16 @@ static iree_status_t iree_hal_cuda_device_query_i64(
   if (iree_string_view_equal(category, IREE_SV("hal.device.id"))) {
     *out_value =
         iree_string_view_match_pattern(device->identifier, key) ? 1 : 0;
+    return iree_ok_status();
+  }
+
+  if (iree_string_view_equal(category, IREE_SV("hal.device.dlpack")) &&
+      iree_string_view_equal(key, IREE_SV("device_ordinal"))) {
+    if (device->device_ordinal == UINT32_MAX) {
+      return iree_make_status(IREE_STATUS_NOT_FOUND,
+                              "device ordinal is unknown");
+    }
+    *out_value = device->device_ordinal;
     return iree_ok_status();
   }
 

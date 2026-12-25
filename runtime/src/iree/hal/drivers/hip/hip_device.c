@@ -110,6 +110,10 @@ typedef struct iree_hal_hip_device_t {
 
   iree_hal_hip_cleanup_thread_t* buffer_free_thread;
 
+  // Ordinal in the list of HIP devices or UINT32_MAX if unknown or if there are
+  // multiple devices.
+  uint32_t device_ordinal;
+
   iree_host_size_t device_count;
 
   iree_hal_hip_per_device_info_t devices[];
@@ -497,6 +501,27 @@ static iree_status_t iree_hal_hip_device_enable_peering(
   return iree_ok_status();
 }
 
+// Returns the ordinal |device| has in the list of HIP devices in |out_ordinal|
+// or UINT32_MAX if it is not in the list.
+static iree_status_t iree_hal_hip_device_find_ordinal(
+    const iree_hal_hip_dynamic_symbols_t* symbols, hipDevice_t device,
+    uint32_t* out_ordinal) {
+  *out_ordinal = UINT32_MAX;
+  int device_count = 0;
+  IREE_HIP_RETURN_IF_ERROR(symbols, hipGetDeviceCount(&device_count),
+                           "hipGetDeviceCount");
+  for (int i = 0; i < device_count; ++i) {
+    hipDevice_t candidate = 0;
+    IREE_HIP_RETURN_IF_ERROR(symbols, hipDeviceGet(&candidate, i),
+                             "hipDeviceGet");
+    if (candidate == device) {
+      *out_ordinal = (uint32_t)i;
+      break;
+    }
+  }
+  return iree_ok_status();
+}
+
 iree_status_t iree_hal_hip_device_create(
     iree_hal_driver_t* driver, iree_string_view_t identifier,
     const iree_hal_hip_device_params_t* params,
@@ -529,6 +554,12 @@ iree_status_t iree_hal_hip_device_create(
   device->uses_external_stream =
       params->external_stream != IREE_HAL_DEVICE_INVALID_EXTERNAL_STREAM;
   iree_status_t status = iree_hal_hip_device_check_params(params, device_count);
+
+  device->device_ordinal = UINT32_MAX;
+  if (iree_status_is_ok(status) && device_count == 1) {
+    status = iree_hal_hip_device_find_ordinal(symbols, devices[0],
+                                              &device->device_ordinal);
+  }
 
   // Retain the proactor pool and acquire a proactor for this device.
   if (iree_status_is_ok(status)) {
@@ -767,6 +798,17 @@ static iree_status_t iree_hal_hip_device_query_i64(
   if (iree_string_view_equal(category, IREE_SV("hal.device.id"))) {
     *out_value =
         iree_string_view_match_pattern(device->identifier, key) ? 1 : 0;
+    return iree_ok_status();
+  }
+
+  if (iree_string_view_equal(category, IREE_SV("hal.device.dlpack")) &&
+      iree_string_view_equal(key, IREE_SV("device_ordinal"))) {
+    if (device->device_ordinal == UINT32_MAX) {
+      return iree_make_status(IREE_STATUS_NOT_FOUND,
+                              "device ordinal is unknown or the device "
+                              "spans multiple HIP devices");
+    }
+    *out_value = device->device_ordinal;
     return iree_ok_status();
   }
 

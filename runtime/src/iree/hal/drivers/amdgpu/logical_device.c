@@ -1872,6 +1872,20 @@ static iree_status_t iree_hal_amdgpu_logical_device_query_i64(
 
   iree_hal_amdgpu_system_t* system = logical_device->system;
 
+  if (iree_string_view_equal(category, IREE_SV("hal.device.dlpack")) &&
+      iree_string_view_equal(key, IREE_SV("device_ordinal"))) {
+    const iree_hal_amdgpu_topology_t* topology = &system->topology;
+    if (topology->gpu_agent_count != 1 ||
+        topology->gpu_agent_ordinals[0] == UINT32_MAX) {
+      return iree_make_status(IREE_STATUS_NOT_FOUND,
+                              "device ordinal is unknown or the device spans "
+                              "multiple GPUs (gpu_agent_count=%" PRIhsz ")",
+                              topology->gpu_agent_count);
+    }
+    *out_value = topology->gpu_agent_ordinals[0];
+    return iree_ok_status();
+  }
+
   if (iree_string_view_equal(category, IREE_SV("hal.executable.format"))) {
     bool is_supported = false;
     IREE_RETURN_IF_ERROR(iree_hal_amdgpu_executable_format_supported(

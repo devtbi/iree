@@ -101,7 +101,8 @@ typedef struct iree_hal_vulkan_physical_device_snapshot_t {
   // Physical device handle owned by the instance.
   VkPhysicalDevice handle;
 
-  // Physical-device ordinal from vkEnumeratePhysicalDevices.
+  // Physical-device ordinal from vkEnumeratePhysicalDevices or UINT32_MAX if
+  // unknown.
   uint32_t ordinal;
 
   // Base and extended device properties.

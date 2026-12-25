@@ -76,6 +76,33 @@ class NonDeviceHalTest(unittest.TestCase):
         self.assertEqual(1, iree.runtime.HalElementType.dense_byte_count(i8))
 
 
+class DeviceIdentityTest(unittest.TestCase):
+    def testCpuDevices(self):
+        for name in ("local-sync", "local-task"):
+            driver = iree.runtime.get_driver(name)
+            devices = {
+                "default": driver.create_default_device(),
+                "uri": driver.create_device_by_uri(f"{name}://"),
+                "info": driver.create_device(driver.query_available_devices()[0]),
+            }
+            for created_by, device in devices.items():
+                with self.subTest(driver=name, created_by=created_by):
+                    self.assertEqual(device.driver_name, name)
+                    self.assertEqual(
+                        device.query_i64("hal.device.dlpack", "device_ordinal"), 0
+                    )
+
+    def testQueryUnknown(self):
+        device = iree.runtime.get_device("local-sync")
+        for category, key in (
+            ("hal.device.dlpack", "unknown"),
+            ("unknown", "device_ordinal"),
+        ):
+            with self.subTest(category=category, key=key):
+                with self.assertRaisesRegex(ValueError, "NOT_FOUND"):
+                    device.query_i64(category, key)
+
+
 class DeviceHalTest(unittest.TestCase):
     def setUp(self):
         super().setUp()

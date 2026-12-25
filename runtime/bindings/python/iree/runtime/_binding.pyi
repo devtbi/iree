@@ -225,6 +225,22 @@ class HalCommandBuffer:
 HalSemaphoreList = List[Tuple[HalSemaphore, int]] | HalFence
 
 class HalDevice:
+    @property
+    def driver_name(self) -> str:
+        """Name of the driver that created the device, such as `local-task`."""
+        ...
+
+    def query_i64(self, category: str, key: str) -> int:
+        """Queries a configuration value of the device.
+
+        `query_i64("hal.device.dlpack", "device_ordinal")` returns the ordinal
+        that DLPack and URIs such as `cuda://1` use for the device. For `amdgpu`
+        it can differ from the HIP ordinal if `HIP_VISIBLE_DEVICES` is set.
+
+        Raises `ValueError` if the device does not know the value.
+        """
+        ...
+
     def begin_profiling(self, mode: Optional[str] = None) -> None: ...
     def begin_external_capture(
         self,

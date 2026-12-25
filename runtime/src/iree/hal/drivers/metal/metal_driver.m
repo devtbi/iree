@@ -374,8 +374,12 @@ static iree_status_t iree_hal_metal_driver_create_device_by_id(
 
   iree_string_view_t device_name = iree_make_cstring_view("metal");
 
-  iree_status_t status = iree_hal_metal_device_create(device_name, &driver->device_params, device,
-                                                      create_params, host_allocator, out_device);
+  const NSUInteger device_index = [driver->devices indexOfObject:device];
+  const uint32_t device_ordinal = device_index == NSNotFound ? UINT32_MAX : (uint32_t)device_index;
+
+  iree_status_t status =
+      iree_hal_metal_device_create(device_name, &driver->device_params, device, device_ordinal,
+                                   create_params, host_allocator, out_device);
 
   IREE_TRACE_ZONE_END(z0);
   return status;
