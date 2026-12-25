@@ -89,6 +89,45 @@ class VmTest(unittest.TestCase):
         notfound = m.lookup_function("notfound")
         self.assertIs(notfound, None)
 
+    def test_function_calling_convention(self):
+        m = create_simple_static_mul_module(self.instance)
+        f = m.lookup_function("simple_mul")
+        self.assertEqual(f.calling_convention, "0rr_r")
+
+    def test_function_argument_and_result_counts(self):
+        binary = iree.compiler.compile_str(
+            """
+            func.func @none_to_none() {
+              return
+            }
+            func.func @one_to_two(%arg0: i32) -> (i32, i32) {
+              return %arg0, %arg0 : i32, i32
+            }
+            func.func @two_to_none(%arg0: i32, %arg1: tensor<4xf32>) {
+              return
+            }
+            """,
+            target_backends=iree.compiler.core.DEFAULT_TESTING_BACKENDS,
+        )
+        m = iree.runtime.VmModule.from_flatbuffer(self.instance, binary)
+        for name, argument_count, result_count in [
+            ("none_to_none", 0, 0),
+            ("one_to_two", 1, 2),
+            ("two_to_none", 2, 0),
+        ]:
+            with self.subTest(name):
+                f = m.lookup_function(name)
+                self.assertEqual(f.argument_count, argument_count)
+                self.assertEqual(f.result_count, result_count)
+
+    def test_variadic_function_has_no_counts(self):
+        f = self.hal_module.lookup_function("fence.join")
+        self.assertEqual(f.calling_convention, "0ICrD_r")
+        with self.assertRaisesRegex(ValueError, "variadic"):
+            f.argument_count
+        with self.assertRaisesRegex(ValueError, "variadic"):
+            f.result_count
+
     def test_dynamic_module_context(self):
         context = iree.runtime.VmContext(self.instance)
         m = create_simple_static_mul_module(self.instance)

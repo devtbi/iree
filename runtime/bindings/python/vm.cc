@@ -9,6 +9,7 @@
 #include <ios>
 #include <sstream>
 #include <unordered_set>
+#include <utility>
 
 #include "./buffer_interop.h"
 #include "./status_utils.h"
@@ -127,6 +128,18 @@ py::dict GetFunctionReflectionDict(iree_vm_function_t& f) {
     attrs[std::move(key_str)] = std::move(value_str);
   }
   return attrs;
+}
+
+// Returns the {argument, result} counts. Throws if the function is variadic.
+std::pair<iree_host_size_t, iree_host_size_t> CountArgumentsAndResults(
+    iree_vm_function_t& f) {
+  iree_vm_function_signature_t sig = iree_vm_function_signature(&f);
+  iree_host_size_t argument_count = 0;
+  iree_host_size_t result_count = 0;
+  CheckApiStatus(iree_vm_function_call_count_arguments_and_results(
+                     &sig, &argument_count, &result_count),
+                 "Error counting arguments and results");
+  return {argument_count, result_count};
 }
 
 }  // namespace
@@ -899,6 +912,21 @@ void SetupVmBindings(nanobind::module_ m) {
       .def_prop_ro("reflection",
                    [](iree_vm_function_t& self) {
                      return GetFunctionReflectionDict(self);
+                   })
+      .def_prop_ro("calling_convention",
+                   [](iree_vm_function_t& self) {
+                     iree_vm_function_signature_t sig =
+                         iree_vm_function_signature(&self);
+                     return py::str(sig.calling_convention.data,
+                                    sig.calling_convention.size);
+                   })
+      .def_prop_ro("argument_count",
+                   [](iree_vm_function_t& self) {
+                     return CountArgumentsAndResults(self).first;
+                   })
+      .def_prop_ro("result_count",
+                   [](iree_vm_function_t& self) {
+                     return CountArgumentsAndResults(self).second;
                    })
       .def("__repr__", [](iree_vm_function_t& self) {
         iree_string_view_t name = iree_vm_function_name(&self);

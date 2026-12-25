@@ -1465,6 +1465,9 @@ void SetupHalBindings(nanobind::module_ m) {
         py::arg("device") = py::none(), py::arg("devices") = py::none(),
         py::arg("debug_sink") = py::none());
 
+  // Constants.
+  m.attr("HEAP_BUFFER_ALIGNMENT") = IREE_HAL_HEAP_BUFFER_ALIGNMENT;
+
   // Enums.
   py::enum_<enum iree_hal_memory_type_bits_t>(m, "MemoryType",
                                               py::is_arithmetic())

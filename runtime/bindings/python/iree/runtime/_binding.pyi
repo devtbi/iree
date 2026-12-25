@@ -19,6 +19,9 @@ from .typing import HalModuleBufferViewTraceCallback
 
 _T = TypeVar("_T")
 
+HEAP_BUFFER_ALIGNMENT: int
+"""Byte alignment of host memory imported without MemoryAccess.UNALIGNED."""
+
 def create_hal_module(
     instance: VmInstance,
     device: Optional[HalDevice] = None,
@@ -628,6 +631,16 @@ class VmContext:
 
 class VmFunction:
     @property
+    def argument_count(self) -> int:
+        """Number of arguments. Raises ValueError if the function is variadic."""
+        ...
+
+    @property
+    def calling_convention(self) -> str:
+        """VM encoding of the signature, e.g. "0rr_r" for two refs in, one ref out."""
+        ...
+
+    @property
     def linkage(self) -> int: ...
     @property
     def module_name(self) -> str: ...
@@ -637,6 +650,10 @@ class VmFunction:
     def ordinal(self) -> int: ...
     @property
     def reflection(self) -> dict: ...
+    @property
+    def result_count(self) -> int:
+        """Number of results. Raises ValueError if the function is variadic."""
+        ...
 
 class VmInstance:
     def __init__(self) -> None: ...
