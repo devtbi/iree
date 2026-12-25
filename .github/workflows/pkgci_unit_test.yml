@@ -79,6 +79,17 @@ jobs:
           # if this is left off).
           TRACY_NO_INVARIANT_CHECK=1 IREE_PY_RUNTIME=tracy \
             python -m iree.runtime._package_test
+      # Plugins need the headers of the revision that the wheel was built from.
+      - name: Test HAL plugins with runtime wheel
+        if: ${{ inputs.artifact_run_id == '' }}
+        run: |
+          source ${VENV_DIR}/bin/activate
+          plugin="${RUNNER_TEMP}/plugin.so"
+          cc -shared -fPIC -Iruntime/src -o "${plugin}" \
+            runtime/src/iree/hal/drivers/dynamic/test/plugin.c
+          python runtime/bindings/python/tests/hal_plugins_test.py "${plugin}"
+          python tools/test/hal_plugins_test.py "${plugin}" \
+            "$(python -c 'import iree._runtime_libs as l; print(l.__path__[0])')/iree-run-module"
       - name: Validate compiler wheel
         run: |
           source ${VENV_DIR}/bin/activate

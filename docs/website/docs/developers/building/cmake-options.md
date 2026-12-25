@@ -156,7 +156,8 @@ for build requirements and compatibility checks.
 * type: BOOL
 
 Exports the runtime symbols from the hosts of HAL plugins, which are drivers
-loaded from shared libraries at runtime. Defaults to `OFF`. Load plugins with the
+loaded from shared libraries at runtime. Defaults to `OFF`, except in the
+`iree-base-runtime` Python packages for Linux. Load plugins with the
 environment variable `IREE_DYNAMIC_HAL=<id>=<path>,...`.
 
 Plugins must use the host's IREE revision and matching ABI-affecting build

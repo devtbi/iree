@@ -26,7 +26,8 @@ its built-in drivers and before it parses flags.
 The host must export the symbols of the runtime. With CMake, configure with
 `-DIREE_EXPERIMENTAL_RUNTIME_DYNAMIC_PLUGINS=ON` and set the property
 `ENABLE_EXPORTS` on executables. With Bazel, link executables with
-`-Wl,--export-dynamic` (`-Wl,-export_dynamic` on macOS).
+`-Wl,--export-dynamic` (`-Wl,-export_dynamic` on macOS). The `iree-base-runtime`
+Python packages for Linux are built this way.
 
 The runtime must be part of a single library or executable, and no other runtime
 in the process may export its symbols.
