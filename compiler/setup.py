@@ -316,11 +316,11 @@ def prepare_installation():
     install_subdirectory = os.path.join(IREE_BINARY_DIR)
     install_args = [
         f"-DCMAKE_INSTALL_PREFIX={CMAKE_INSTALL_DIR_ABS}",
-        "-P",
-        os.path.join(install_subdirectory, "cmake_install.cmake"),
     ]
     if strip_install:
         install_args.append("-DCMAKE_INSTALL_DO_STRIP=ON")
+    # CMake ignores definitions that follow -P.
+    install_args += ["-P", os.path.join(install_subdirectory, "cmake_install.cmake")]
     print(f"Installing with: {install_args}", file=sys.stderr)
     subprocess.check_call(["cmake"] + install_args, cwd=install_subdirectory)
 

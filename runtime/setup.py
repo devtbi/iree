@@ -365,11 +365,11 @@ def build_configuration(cmake_build_dir, cmake_install_dir, extra_cmake_args=())
     install_args = [
         f"-DCMAKE_INSTALL_PREFIX={cmake_install_dir}/",
         f"-DCMAKE_INSTALL_COMPONENT=IreePythonPackage-runtime",
-        "-P",
-        os.path.join(cmake_build_dir, "cmake_install.cmake"),
     ]
     if strip_install:
         install_args.append("-DCMAKE_INSTALL_DO_STRIP=ON")
+    # CMake ignores definitions that follow -P.
+    install_args += ["-P", os.path.join(cmake_build_dir, "cmake_install.cmake")]
     # May have been deleted in a cleanup step.
     populate_built_package(
         os.path.join(
