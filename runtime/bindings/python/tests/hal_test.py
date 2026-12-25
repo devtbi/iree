@@ -811,6 +811,26 @@ class DeviceDLPackTest(unittest.TestCase):
         gc.collect()
         self.assertEqual(len(tracked.releases), 1)
 
+    def testHeapBufferAlignment(self):
+        alignment = iree.runtime.HEAP_BUFFER_ALIGNMENT
+        source = np.zeros(4 * alignment, dtype=np.uint8)
+        # Start at a multiple of twice the alignment, so that the offsets below
+        # are aligned to exactly `alignment` and `alignment // 2`.
+        start = -source.ctypes.data % (2 * alignment)
+
+        def import_at(offset):
+            data = source[start + offset :][:alignment]
+            return self.device.from_dlpack_capsule(
+                data.__dlpack__(),
+                memory_type=iree.runtime.MemoryType.HOST_LOCAL
+                | iree.runtime.MemoryType.DEVICE_VISIBLE,
+            )
+
+        mapped = import_at(alignment).map().asarray([alignment], np.dtype(np.uint8))
+        self.assertTrue(np.shares_memory(mapped, source))
+        with self.assertRaisesRegex(IndexError, "align"):
+            import_at(alignment // 2)
+
     def testUnconsumedCapsulesReleaseOnce(self):
         tracked = _TrackedDLPack(np.arange(6, dtype=np.int32))
         del tracked.capsule

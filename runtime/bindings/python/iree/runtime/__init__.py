@@ -39,6 +39,7 @@ from ._binding import (
     HalExternalTimepoint,
     HalFence,
     HalSemaphore,
+    HEAP_BUFFER_ALIGNMENT,
     MappedMemory,
     MemoryAccess,
     MemoryType,
