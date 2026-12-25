@@ -473,6 +473,7 @@ static iree_status_t iree_tooling_create_device_group_from_list(
 
 int main(int argc, char** argv) {
   IREE_TRACE_APP_ENTER();
+  iree_hal_initialize_available_drivers_checked();
   IREE_TRACE_ZONE_BEGIN(z0);
 
   iree_flags_set_usage("iree-run-replay", kIreeRunReplayUsage);

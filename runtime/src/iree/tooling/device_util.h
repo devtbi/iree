@@ -14,7 +14,19 @@
 extern "C" {
 #endif  // __cplusplus
 
-// Returns a driver registry initialized with all linked driver registered.
+// Registers all linked drivers and the drivers of HAL plugins named by the
+// IREE_DYNAMIC_HAL environment variable with the default registry. Must be
+// called before parsing flags, as plugins may define flags. The drivers are
+// registered once and later calls return the same result. Must not be called
+// while a driver is being registered.
+iree_status_t iree_hal_initialize_available_drivers(void);
+
+// Initializes drivers as with iree_hal_initialize_available_drivers but prints
+// failures and exits the process. Intended for the start of main().
+void iree_hal_initialize_available_drivers_checked(void);
+
+// Returns the default registry with all available drivers registered. Aborts if
+// they cannot be registered.
 iree_hal_driver_registry_t* iree_hal_available_driver_registry(void);
 
 // Returns a device URI for a default device to be used when no other devices

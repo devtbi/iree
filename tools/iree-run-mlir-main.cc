@@ -455,6 +455,7 @@ class ArgParser {
 
 static int main(int argc, char** argv) {
   IREE_TRACE_APP_ENTER();
+  iree_hal_initialize_available_drivers_checked();
   IREE_TRACE_ZONE_BEGIN_NAMED(z0, "iree-run-mlir");
 
   // Initialize the compiler once on startup before using any other APIs.

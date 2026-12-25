@@ -15,6 +15,7 @@
 #include "iree/base/threading/notification.h"
 #include "iree/base/threading/thread.h"
 #include "iree/base/tooling/flags.h"
+#include "iree/hal/drivers/dynamic/api.h"
 #include "iree/hal/drivers/init.h"
 #include "iree/hal/utils/allocators.h"
 #include "iree/hal/utils/mpi_channel_provider.h"
@@ -27,16 +28,35 @@
 //===----------------------------------------------------------------------===//
 
 static iree_once_flag iree_hal_driver_registry_init_flag = IREE_ONCE_FLAG_INIT;
-static void iree_hal_driver_registry_init_from_flags(void) {
+static iree_status_t iree_hal_driver_registry_init_status;
+static void iree_hal_driver_registry_init(void) {
   IREE_TRACE_ZONE_BEGIN(z0);
-  IREE_CHECK_OK(iree_hal_register_all_available_drivers(
-      iree_hal_driver_registry_default()));
+  iree_hal_driver_registry_t* registry = iree_hal_driver_registry_default();
+  iree_status_t status = iree_hal_register_all_available_drivers(registry);
+  if (iree_status_is_ok(status)) {
+    status = iree_hal_register_dynamic_drivers(registry);
+  }
+  // Clones lose annotations, which name the plugin that failed.
+  iree_hal_driver_registry_init_status = iree_status_freeze(status);
   IREE_TRACE_ZONE_END(z0);
 }
 
-iree_hal_driver_registry_t* iree_hal_available_driver_registry(void) {
+iree_status_t iree_hal_initialize_available_drivers(void) {
   iree_call_once(&iree_hal_driver_registry_init_flag,
-                 iree_hal_driver_registry_init_from_flags);
+                 iree_hal_driver_registry_init);
+  return iree_status_clone(iree_hal_driver_registry_init_status);
+}
+
+void iree_hal_initialize_available_drivers_checked(void) {
+  iree_status_t status = iree_hal_initialize_available_drivers();
+  if (iree_status_is_ok(status)) return;
+  iree_status_fprint(stderr, status);
+  iree_status_free(status);
+  exit(EXIT_FAILURE);
+}
+
+iree_hal_driver_registry_t* iree_hal_available_driver_registry(void) {
+  IREE_CHECK_OK(iree_hal_initialize_available_drivers());
   return iree_hal_driver_registry_default();
 }
 

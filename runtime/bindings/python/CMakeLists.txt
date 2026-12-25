@@ -443,6 +443,18 @@ iree_py_test(
     "tests/tokenizer_test.py"
 )
 
+if(TARGET iree_hal_drivers_dynamic_test_plugin)
+  iree_py_test(
+    NAME
+      hal_plugins_test
+    SRCS
+      "tests/hal_plugins_test.py"
+    ARGS
+      "$<TARGET_FILE:iree_hal_drivers_dynamic_test_plugin>"
+    SCRIPT
+  )
+endif()
+
 ################################################################################
 # Install
 ################################################################################

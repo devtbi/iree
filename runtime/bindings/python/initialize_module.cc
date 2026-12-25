@@ -8,6 +8,8 @@
 
 #include <memory>
 #include <nanobind/intrusive/counter.inl>
+#include <stdexcept>
+#include <string>
 
 #include "./binding.h"
 #include "./hal.h"
@@ -19,7 +21,7 @@
 #include "./tokenizer.h"
 #include "./vm.h"
 #include "iree/base/tooling/flags.h"
-#include "iree/hal/drivers/init.h"
+#include "iree/tooling/device_util.h"
 
 namespace {
 // Stable storage for flag processing.  Flag handling uses string views,
@@ -35,8 +37,14 @@ namespace python {
 NB_MODULE(_runtime, m) {
   IREE_TRACE_APP_ENTER();
 
-  IREE_CHECK_OK(iree_hal_register_all_available_drivers(
-      iree_hal_driver_registry_default()));
+  // Before flags are parsed as HAL plugins may define flags.
+  iree_status_t status = iree_hal_initialize_available_drivers();
+  if (!iree_status_is_ok(status)) {
+    std::string message = ApiStatusToString(status);
+    iree_status_free(status);
+    // Raised as an ImportError with this message.
+    throw std::runtime_error("Failed to initialize HAL drivers: " + message);
+  }
 
   m.doc() = "IREE Binding Backend Helpers";
   SetupHalBindings(m);

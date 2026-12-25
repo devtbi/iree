@@ -18,6 +18,7 @@
 #include "iree/io/stream.h"
 #include "iree/modules/hal/module.h"
 #include "iree/tooling/context_util.h"
+#include "iree/tooling/device_util.h"
 #include "iree/tooling/function_util.h"
 #include "iree/tooling/parameter_util.h"
 #include "iree/vm/api.h"
@@ -1111,6 +1112,7 @@ static iree_status_t iree_tooling_encode_parameters(
 
 int main(int argc, char** argv) {
   IREE_TRACE_APP_ENTER();
+  iree_hal_initialize_available_drivers_checked();
   IREE_TRACE_ZONE_BEGIN(z0);
 
   iree_allocator_t host_allocator = iree_allocator_system();

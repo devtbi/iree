@@ -9,6 +9,7 @@
 #include "iree/base/api.h"
 #include "iree/base/tooling/flags.h"
 #include "iree/tooling/context_util.h"
+#include "iree/tooling/device_util.h"
 #include "iree/tooling/run_module.h"
 #include "iree/vm/api.h"
 
@@ -91,6 +92,7 @@ static void iree_run_module_print_agent_markdown(FILE* file) {
 
 int main(int argc, char** argv) {
   IREE_TRACE_APP_ENTER();
+  iree_hal_initialize_available_drivers_checked();
   IREE_TRACE_ZONE_BEGIN(z0);
 
   // Parse command line flags.

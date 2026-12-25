@@ -16,9 +16,10 @@ The host reads the variable once and never unloads a plugin. Invalid entries,
 libraries that cannot be loaded and drivers whose names are already taken are
 errors.
 
-An application loads plugins by calling `iree_hal_register_dynamic_drivers` from
-[`api.h`](api.h) after it registered its built-in drivers and before it parses
-flags.
+The IREE tools that use devices and the Python package `iree.runtime` load
+plugins on startup. Other applications load them by calling
+`iree_hal_register_dynamic_drivers` from [`api.h`](api.h) after it registered
+its built-in drivers and before it parses flags.
 
 ## Building a host
 

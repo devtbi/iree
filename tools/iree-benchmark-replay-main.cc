@@ -458,6 +458,7 @@ iree_status_t ParseReplayFileRemaps(
 }  // namespace
 
 static int runMain(int argc, char** argv) {
+  iree_hal_initialize_available_drivers_checked();
   IREE_TRACE_ZONE_BEGIN_NAMED(z0, "iree-benchmark-replay");
 
   iree_flags_set_usage("iree-benchmark-replay", kIreeBenchmarkReplayUsage);

@@ -315,6 +315,7 @@ iree_cc_binary(
     iree::io::stream
     iree::modules::hal
     iree::tooling::context_util
+    iree::tooling::device_util
     iree::tooling::function_util
     iree::tooling::parameter_util
     iree::vm
@@ -393,6 +394,7 @@ iree_cc_binary(
     iree::base::tooling::flags
     iree::hal
     iree::tooling::context_util
+    iree::tooling::device_util
     iree::tooling::run_module
     iree::vm
   COVERAGE ${IREE_ENABLE_RUNTIME_COVERAGE}
@@ -593,4 +595,45 @@ elseif(NOT IREE_HOST_BIN_DIR)
       "*Not* building or importing IREE's compiler tools.\n   "
       "Set IREE_BUILD_COMPILER to build them or IREE_HOST_BIN_DIR to "
       "import them.")
+endif()
+
+# HAL plugins resolve runtime symbols from the tool that loads them.
+if(IREE_EXPERIMENTAL_RUNTIME_DYNAMIC_PLUGINS)
+  set(_HAL_PLUGIN_HOSTS)
+  foreach(_TOOL
+      iree-benchmark-executable
+      iree-benchmark-module
+      iree-benchmark-replay
+      iree-check-module
+      iree-encode-parameters
+      iree-run-mlir
+      iree-run-module
+      iree-run-replay
+  )
+    if(NOT TARGET ${_TOOL})
+      continue()
+    endif()
+    # Tools imported from IREE_HOST_BIN_DIR may not support plugins.
+    get_target_property(_IMPORTED ${_TOOL} IMPORTED)
+    if(NOT _IMPORTED)
+      set_target_properties(${_TOOL} PROPERTIES ENABLE_EXPORTS ON)
+      list(APPEND _HAL_PLUGIN_HOSTS "$<TARGET_FILE:${_TOOL}>")
+    endif()
+  endforeach()
+  # Not in test/ as the tools are not defined there yet.
+  if(IREE_HAL_DRIVER_LOCAL_SYNC AND Python3_EXECUTABLE AND NOT CMAKE_CROSSCOMPILING)
+    set(IREE_PACKAGE_ROOT_PREFIX "tools")
+    iree_local_py_test(
+      NAME
+        hal_plugins_test
+      SRC
+        "test/hal_plugins_test.py"
+      ARGS
+        "$<TARGET_FILE:iree_hal_drivers_dynamic_test_plugin>"
+        ${_HAL_PLUGIN_HOSTS}
+      LABELS
+        "hostonly"
+      SCRIPT
+    )
+  endif()
 endif()

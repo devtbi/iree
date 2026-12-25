@@ -1056,6 +1056,7 @@ static benchmark::BenchmarkReporter* CreateFileReporter() {
 }
 
 static int RunBenchmarkModule(int argc, char** argv) {
+  iree_hal_initialize_available_drivers_checked();
   iree_flags_set_usage("iree-benchmark-module", kIreeBenchmarkModuleUsage);
   iree_flags_parse_checked(IREE_FLAGS_PARSE_MODE_UNDEFINED_OK |
                                IREE_FLAGS_PARSE_MODE_CONTINUE_AFTER_HELP,

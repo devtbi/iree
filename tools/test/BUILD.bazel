@@ -6,7 +6,7 @@
 
 # Smoke tests for the execution of tool binaries.
 
-load("@rules_python//python:defs.bzl", "py_binary")
+load("@rules_python//python:defs.bzl", "py_binary", "py_test")
 load("//build_tools/bazel:enforce_glob.bzl", "enforce_glob")
 load("//build_tools/bazel:iree_lit_test.bzl", "iree_lit_test_suite")
 
@@ -132,4 +132,35 @@ iree_lit_test_suite(
         "@llvm-project//llvm:FileCheck",
         "@llvm-project//llvm:not",
     ],
+)
+
+HAL_PLUGIN_HOSTS = [
+    "//tools:iree-benchmark-executable",
+    "//tools:iree-benchmark-module",
+    "//tools:iree-benchmark-replay",
+    "//tools:iree-check-module",
+    "//tools:iree-encode-parameters",
+    "//tools:iree-run-mlir",
+    "//tools:iree-run-module",
+    "//tools:iree-run-replay",
+]
+
+py_test(
+    name = "hal_plugins_test",
+    size = "small",
+    srcs = ["hal_plugins_test.py"],
+    args = ["$(rootpath //runtime/src/iree/hal/drivers/dynamic/test:plugin)"] + [
+        "$(rootpath %s)" % tool
+        for tool in HAL_PLUGIN_HOSTS
+    ],
+    data = ["//runtime/src/iree/hal/drivers/dynamic/test:plugin"] + HAL_PLUGIN_HOSTS,
+    tags = [
+        "hostonly",
+        "skip-bazel_to_cmake",
+    ],
+    target_compatible_with = select({
+        "@platforms//os:linux": [],
+        "@platforms//os:macos": [],
+        "//conditions:default": ["@platforms//:incompatible"],
+    }),
 )

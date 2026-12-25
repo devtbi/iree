@@ -50,7 +50,7 @@ jobs:
           ./build_tools/cmake/build_all.sh "${BUILD_DIR}"
       - name: Test dynamic plugins
         run: |
-          ctest --test-dir "${BUILD_DIR}" -R "PluginAPI|compiler_plugins|hal/drivers/dynamic" \
+          ctest --test-dir "${BUILD_DIR}" -R "PluginAPI|compiler_plugins|hal/drivers/dynamic|hal_plugins" \
             --output-on-failure --timeout 900
 
       # Alerting on failure is the responsibility of the calling job.

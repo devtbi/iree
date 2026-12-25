@@ -133,7 +133,7 @@ iree_runtime_cc_binary(
     deps = [
         ":bindings_python",
         "//runtime/src/iree/base/tooling:flags",
-        "//runtime/src/iree/hal/drivers",
+        "//runtime/src/iree/tooling:device_util",
         "@nanobind",
     ],
 )

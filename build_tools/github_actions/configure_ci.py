@@ -164,7 +164,10 @@ PRESUBMIT_TOUCH_ONLY_JOBS = [
             "build_tools/cmake/iree_renamed_link.cmake",
             "build_tools/cmake/iree_plugin_register.cmake",
             "compiler/src/iree/compiler/PluginAPI/*",
+            "runtime/bindings/python/tests/hal_plugins_test.py",
             "runtime/src/iree/hal/drivers/dynamic/*",
+            "runtime/src/iree/tooling/device_util.*",
+            "tools/test/hal_plugins_test.py",
         ],
     ),
     (

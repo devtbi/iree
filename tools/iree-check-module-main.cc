@@ -163,6 +163,7 @@ iree_status_t Run(iree_allocator_t host_allocator, int* out_exit_code) {
 
 static int main(int argc, char** argv) {
   IREE_TRACE_APP_ENTER();
+  iree_hal_initialize_available_drivers_checked();
 
   // Pass through flags to gtest (allowing --help to fall through).
   iree_flags_parse_checked(IREE_FLAGS_PARSE_MODE_UNDEFINED_OK |
