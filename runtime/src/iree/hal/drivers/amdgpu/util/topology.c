@@ -249,6 +249,7 @@ IREE_API_EXPORT iree_status_t iree_hal_amdgpu_topology_insert_gpu_agent(
   // Add GPU agent.
   iree_host_size_t gpu_agent_index = topology->gpu_agent_count++;
   topology->gpu_agents[gpu_agent_index] = gpu_agent;
+  topology->gpu_agent_ordinals[gpu_agent_index] = UINT32_MAX;
   topology->all_agents[topology->all_agent_count++] = gpu_agent;
 
   // Update the GPU->CPU agent mapping.
@@ -588,6 +589,23 @@ static iree_status_t iree_hal_amdgpu_available_agents_find_gpu_with_uuid(
                           uuid.data);
 }
 
+// Adds the available GPU agent |gpu_ordinal| and its nearest CPU agent to the
+// topology. Ignored if the GPU agent has already been added.
+static iree_status_t iree_hal_amdgpu_topology_insert_available_gpu_agent(
+    iree_hal_amdgpu_topology_t* topology,
+    const iree_hal_amdgpu_libhsa_t* libhsa,
+    const iree_hal_amdgpu_available_agents_t* agents,
+    iree_host_size_t gpu_ordinal) {
+  const iree_host_size_t gpu_agent_index = topology->gpu_agent_count;
+  IREE_RETURN_IF_ERROR(
+      iree_hal_amdgpu_topology_insert_gpu_agent_with_nearest_cpu_agent(
+          topology, libhsa, agents->gpu_agents[gpu_ordinal]));
+  if (topology->gpu_agent_count > gpu_agent_index) {
+    topology->gpu_agent_ordinals[gpu_agent_index] = (uint32_t)gpu_ordinal;
+  }
+  return iree_ok_status();
+}
+
 IREE_API_EXPORT iree_status_t iree_hal_amdgpu_topology_initialize_with_defaults(
     const iree_hal_amdgpu_libhsa_t* libhsa,
     iree_hal_amdgpu_topology_t* out_topology) {
@@ -620,8 +638,8 @@ IREE_API_EXPORT iree_status_t iree_hal_amdgpu_topology_initialize_with_defaults(
 
     // Add the GPU agent and ensure its host CPU is also in the topology if not
     // already.
-    status = iree_hal_amdgpu_topology_insert_gpu_agent_with_nearest_cpu_agent(
-        out_topology, libhsa, agents.gpu_agents[i]);
+    status = iree_hal_amdgpu_topology_insert_available_gpu_agent(
+        out_topology, libhsa, &agents, i);
     if (!iree_status_is_ok(status)) break;
   }
 
@@ -677,8 +695,8 @@ IREE_API_EXPORT iree_status_t iree_hal_amdgpu_topology_initialize_from_path(
       status = iree_hal_amdgpu_available_agents_find_gpu_with_uuid(
           &agents, fragment, libhsa, &ordinal);
       if (!iree_status_is_ok(status)) break;
-      status = iree_hal_amdgpu_topology_insert_gpu_agent_with_nearest_cpu_agent(
-          out_topology, libhsa, agents.gpu_agents[ordinal]);
+      status = iree_hal_amdgpu_topology_insert_available_gpu_agent(
+          out_topology, libhsa, &agents, ordinal);
     } else {
       uint32_t ordinal = 0;
       if (!iree_string_view_atoi_uint32(fragment, &ordinal)) {
@@ -696,8 +714,8 @@ IREE_API_EXPORT iree_status_t iree_hal_amdgpu_topology_initialize_from_path(
                                   ordinal, agents.gpu_agent_count);
         break;
       }
-      status = iree_hal_amdgpu_topology_insert_gpu_agent_with_nearest_cpu_agent(
-          out_topology, libhsa, agents.gpu_agents[ordinal]);
+      status = iree_hal_amdgpu_topology_insert_available_gpu_agent(
+          out_topology, libhsa, &agents, ordinal);
     }
     if (!iree_status_is_ok(status)) break;
   } while (!iree_string_view_is_empty(path));
@@ -753,8 +771,8 @@ iree_hal_amdgpu_topology_initialize_from_gpu_agent_mask(
   for (iree_host_size_t gpu_ordinal = 0; gpu_ordinal < agents.gpu_agent_count;
        ++gpu_ordinal) {
     if ((gpu_agent_mask & (1ull << gpu_ordinal)) == 0) continue;
-    status = iree_hal_amdgpu_topology_insert_gpu_agent_with_nearest_cpu_agent(
-        out_topology, libhsa, agents.gpu_agents[gpu_ordinal]);
+    status = iree_hal_amdgpu_topology_insert_available_gpu_agent(
+        out_topology, libhsa, &agents, gpu_ordinal);
     if (!iree_status_is_ok(status)) break;
   }
 

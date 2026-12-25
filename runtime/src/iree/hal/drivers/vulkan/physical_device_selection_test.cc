@@ -146,6 +146,30 @@ TEST(PhysicalDeviceSelectionTest, PathMatchesDeviceUuid) {
   EXPECT_TRUE(matches);
 }
 
+TEST(PhysicalDeviceSelectionTest, DecimalPathMatchesOrdinal) {
+  PhysicalDeviceSnapshotBuilder builder;
+  builder.SetOrdinal(7);
+  // Only plain decimal numbers that fit are ordinals. 4294967303 is 7 when
+  // truncated to 32 bits.
+  for (const char* path :
+       {"7", "07", "0", "3", "", "-7", "+7", " 7", "7,8", "7junk", "0x7",
+        "4294967303", "18446744073709551623"}) {
+    const iree_hal_vulkan_physical_device_selector_t selector = {
+        IREE_HAL_VULKAN_PHYSICAL_DEVICE_SELECTOR_PATH,
+        IREE_HAL_DEVICE_ID_DEFAULT,
+        iree_make_cstring_view(path),
+    };
+
+    bool matches = false;
+    IREE_ASSERT_OK(iree_hal_vulkan_physical_device_selector_match(
+        &selector, builder.snapshot(), &matches));
+
+    const bool is_ordinal =
+        std::strcmp(path, "7") == 0 || std::strcmp(path, "07") == 0;
+    EXPECT_EQ(matches, is_ordinal) << "path '" << path << "'";
+  }
+}
+
 TEST(PhysicalDeviceSelectionTest, InvalidSelectorModeFails) {
   PhysicalDeviceSnapshotBuilder builder;
   const iree_hal_vulkan_physical_device_selector_t selector = {

@@ -153,7 +153,7 @@ static iree_status_t iree_hal_amdgpu_driver_populate_physical_device_info(
     iree_string_builder_t* builder) {
   iree_host_size_t intern_offset = iree_string_builder_size(builder);
 
-  // Device IDs are bitfields indicating which GPUs are used.
+  // Device IDs are bitfields indicating which of the visible GPUs are used.
   if (device_info) {
     uint64_t device_id = 1ull << gpu_ordinal;
     device_info->device_id = (iree_hal_device_id_t)device_id;
@@ -211,7 +211,7 @@ static iree_status_t iree_hal_amdgpu_driver_append_topology_device_infos(
   if (iree_status_is_ok(status)) {
     for (iree_host_size_t i = 0; i < topology->gpu_agent_count; ++i) {
       status = iree_hal_amdgpu_driver_populate_physical_device_info(
-          libhsa, topology->gpu_agents[i], i,
+          libhsa, topology->gpu_agents[i], topology->gpu_agent_ordinals[i],
           device_infos ? &device_infos[*device_info_count] : NULL, builder);
       if (!iree_status_is_ok(status)) break;
       *device_info_count = *device_info_count + 1;

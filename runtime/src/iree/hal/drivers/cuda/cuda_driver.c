@@ -522,7 +522,7 @@ static iree_status_t iree_hal_cuda_driver_create_device_by_uuid(
                               cuDeviceGetUuid(&query_uuid, device),
                               "cuDeviceGetUuid");
     if (memcmp(&device_uuid->bytes[0], &query_uuid.bytes[0],
-               sizeof(device_uuid)) == 0) {
+               sizeof(query_uuid.bytes)) == 0) {
       found_device = true;
       break;
     }

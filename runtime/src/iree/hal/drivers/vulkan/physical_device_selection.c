@@ -9,6 +9,22 @@
 #include <inttypes.h>
 #include <string.h>
 
+// Parses |path| as a decimal device ordinal. Returns false if it contains
+// anything but digits or does not fit.
+static bool iree_hal_vulkan_parse_device_ordinal(iree_string_view_t path,
+                                                 uint32_t* out_ordinal) {
+  for (iree_host_size_t i = 0; i < path.size; ++i) {
+    if (path.data[i] < '0' || path.data[i] > '9') return false;
+  }
+  uint64_t ordinal = 0;
+  if (!iree_string_view_atoi_uint64_base(path, /*base=*/10, &ordinal) ||
+      ordinal > UINT32_MAX) {
+    return false;
+  }
+  *out_ordinal = (uint32_t)ordinal;
+  return true;
+}
+
 iree_status_t iree_hal_vulkan_physical_device_selector_match(
     const iree_hal_vulkan_physical_device_selector_t* selector,
     const iree_hal_vulkan_physical_device_snapshot_t* snapshot,
@@ -28,6 +44,12 @@ iree_status_t iree_hal_vulkan_physical_device_selector_match(
           selector->device_id == (iree_hal_device_id_t)(snapshot->ordinal + 1);
       return iree_ok_status();
     case IREE_HAL_VULKAN_PHYSICAL_DEVICE_SELECTOR_PATH: {
+      uint32_t ordinal = 0;
+      if (iree_hal_vulkan_parse_device_ordinal(selector->device_path,
+                                               &ordinal)) {
+        *out_matches = snapshot->ordinal == ordinal;
+        return iree_ok_status();
+      }
       char path_storage[64] = {0};
       iree_string_builder_t builder;
       iree_string_builder_initialize_with_storage(

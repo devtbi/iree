@@ -329,14 +329,14 @@ static iree_status_t iree_hal_hip_device_initialize_internal(
       sizeof(*device) +
       sizeof(iree_hal_hip_per_device_info_t) * device->device_count;
 
-  // vtable and host_allocator are set by the caller before calling this.
+  // vtable, host_allocator and hip_symbols are set by the caller before calling
+  // this.
   iree_string_view_append_to_buffer(identifier, &device->identifier,
                                     (char*)device + identifier_offset);
   iree_arena_block_pool_initialize(params->arena_block_size, host_allocator,
                                    &device->block_pool);
   device->driver = driver;
   iree_hal_driver_retain(device->driver);
-  device->hip_symbols = symbols;
   device->nccl_symbols = nccl_symbols;
   iree_status_t status = iree_ok_status();
   // Enable tracing for each of the streams - no-op if disabled.
@@ -524,6 +524,8 @@ iree_status_t iree_hal_hip_device_create(
   iree_hal_resource_initialize(&iree_hal_hip_device_vtable, &device->resource);
   device->device_count = device_count;
   device->host_allocator = host_allocator;
+  // Set first as destroying a partially created device needs the symbols.
+  device->hip_symbols = symbols;
   device->uses_external_stream =
       params->external_stream != IREE_HAL_DEVICE_INVALID_EXTERNAL_STREAM;
   iree_status_t status = iree_hal_hip_device_check_params(params, device_count);

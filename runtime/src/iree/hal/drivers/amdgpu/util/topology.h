@@ -53,6 +53,9 @@ typedef struct iree_hal_amdgpu_topology_t {
   iree_host_size_t gpu_agent_count;
   // GPU agents that will be created as HAL queues.
   hsa_agent_t gpu_agents[IREE_HAL_AMDGPU_MAX_GPU_AGENT];
+  // Ordinal of each GPU agent among all visible GPU agents, which includes
+  // those not in this topology. UINT32_MAX if the agent was inserted by handle.
+  uint32_t gpu_agent_ordinals[IREE_HAL_AMDGPU_MAX_GPU_AGENT];
   // Logical scheduler queues per GPU agent. Uniform across all agents.
   iree_host_size_t gpu_agent_queue_count;
   // `gpu_agents` ordinal to `cpu_agents` ordinal map used to assign GPUs to

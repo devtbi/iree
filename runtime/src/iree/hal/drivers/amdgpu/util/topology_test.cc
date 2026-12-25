@@ -119,6 +119,114 @@ TEST(TopologyStructureTest, VerifyRejectsGpuMissingFromAllAgents) {
       iree_hal_amdgpu_topology_verify(&topology, FakeLibHsa()));
 }
 
+#if !IREE_HAL_AMDGPU_LIBHSA_STATIC
+
+// Fakes a system with one CPU and three GPUs where the second GPU is a
+// different model than the others. Agent handles are 1 for the CPU and
+// 2 + ordinal for the GPUs.
+static hsa_status_t HSA_API FakeMixedIterateAgents(
+    hsa_status_t (*callback)(hsa_agent_t agent, void* data), void* data) {
+  for (uint64_t handle = 1; handle <= 4; ++handle) {
+    hsa_status_t status = callback(MakeFakeAgent(handle), data);
+    if (status != HSA_STATUS_SUCCESS) return status;
+  }
+  return HSA_STATUS_SUCCESS;
+}
+
+static hsa_status_t HSA_API FakeMixedAgentGetInfo(hsa_agent_t agent,
+                                                  hsa_agent_info_t attribute,
+                                                  void* value) {
+  const bool is_cpu = agent.handle == 1;
+  const uint32_t model = agent.handle == 3 ? 1 : 0;
+  switch ((uint32_t)attribute) {
+    case HSA_AGENT_INFO_DEVICE:
+      *(hsa_device_type_t*)value =
+          is_cpu ? HSA_DEVICE_TYPE_CPU : HSA_DEVICE_TYPE_GPU;
+      return HSA_STATUS_SUCCESS;
+    case HSA_AMD_AGENT_INFO_NEAREST_CPU:
+      *(hsa_agent_t*)value = MakeFakeAgent(1);
+      return HSA_STATUS_SUCCESS;
+    case HSA_AGENT_INFO_VENDOR_NAME:
+    case HSA_AGENT_INFO_NAME:
+      // The caller zeroes the 64 character buffer.
+      *(char*)value = (char)('a' + model);
+      return HSA_STATUS_SUCCESS;
+    case HSA_AMD_AGENT_INFO_CHIP_ID:
+      *(uint32_t*)value = model;
+      return HSA_STATUS_SUCCESS;
+    default:
+      return HSA_STATUS_ERROR_INVALID_ARGUMENT;
+  }
+}
+
+static iree_hal_amdgpu_libhsa_t MakeFakeMixedLibHsa() {
+  iree_hal_amdgpu_libhsa_t libhsa = {};
+  libhsa.hsa_iterate_agents = FakeMixedIterateAgents;
+  libhsa.hsa_agent_get_info = FakeMixedAgentGetInfo;
+  return libhsa;
+}
+
+// Tests that the defaults skip the incompatible GPU but keep the ordinals of
+// the others, and that these ordinals select the same agents again.
+TEST(TopologyMixedGpusTest, OrdinalsSelectSameAgents) {
+  const iree_hal_amdgpu_libhsa_t libhsa = MakeFakeMixedLibHsa();
+  iree_hal_amdgpu_topology_t defaults;
+  IREE_ASSERT_OK(
+      iree_hal_amdgpu_topology_initialize_with_defaults(&libhsa, &defaults));
+  ASSERT_EQ(defaults.gpu_agent_count, 2);
+  EXPECT_EQ(defaults.gpu_agent_ordinals[0], 0);
+  EXPECT_EQ(defaults.gpu_agent_ordinals[1], 2);
+
+  for (iree_host_size_t i = 0; i < defaults.gpu_agent_count; ++i) {
+    const uint32_t ordinal = defaults.gpu_agent_ordinals[i];
+
+    iree_hal_amdgpu_topology_t from_mask;
+    IREE_ASSERT_OK(iree_hal_amdgpu_topology_initialize_from_gpu_agent_mask(
+        &libhsa, 1ull << ordinal, &from_mask));
+    ASSERT_EQ(from_mask.gpu_agent_count, 1);
+    EXPECT_EQ(from_mask.gpu_agents[0].handle, defaults.gpu_agents[i].handle);
+    EXPECT_EQ(from_mask.gpu_agent_ordinals[0], ordinal);
+    iree_hal_amdgpu_topology_deinitialize(&from_mask);
+
+    iree_hal_amdgpu_topology_t from_path;
+    IREE_ASSERT_OK(iree_hal_amdgpu_topology_initialize_from_path(
+        &libhsa, iree_make_cstring_view(std::to_string(ordinal).c_str()),
+        &from_path));
+    ASSERT_EQ(from_path.gpu_agent_count, 1);
+    EXPECT_EQ(from_path.gpu_agents[0].handle, defaults.gpu_agents[i].handle);
+    EXPECT_EQ(from_path.gpu_agent_ordinals[0], ordinal);
+    iree_hal_amdgpu_topology_deinitialize(&from_path);
+  }
+  iree_hal_amdgpu_topology_deinitialize(&defaults);
+}
+
+// Tests that naming the same GPU twice does not shift the ordinals of the GPUs
+// after it.
+TEST(TopologyMixedGpusTest, DuplicatePathKeepsOrdinals) {
+  const iree_hal_amdgpu_libhsa_t libhsa = MakeFakeMixedLibHsa();
+  iree_hal_amdgpu_topology_t topology;
+  IREE_ASSERT_OK(iree_hal_amdgpu_topology_initialize_from_path(
+      &libhsa, IREE_SV("2,2,0"), &topology));
+  ASSERT_EQ(topology.gpu_agent_count, 2);
+  EXPECT_EQ(topology.gpu_agent_ordinals[0], 2);
+  EXPECT_EQ(topology.gpu_agent_ordinals[1], 0);
+  iree_hal_amdgpu_topology_deinitialize(&topology);
+}
+
+// Tests that a GPU inserted by handle has no known ordinal.
+TEST(TopologyMixedGpusTest, InsertedAgentHasNoOrdinal) {
+  const iree_hal_amdgpu_libhsa_t libhsa = MakeFakeMixedLibHsa();
+  iree_hal_amdgpu_topology_t topology;
+  iree_hal_amdgpu_topology_initialize(&topology);
+  IREE_ASSERT_OK(iree_hal_amdgpu_topology_insert_gpu_agent(
+      &topology, &libhsa, MakeFakeAgent(2), MakeFakeAgent(1)));
+  ASSERT_EQ(topology.gpu_agent_count, 1);
+  EXPECT_EQ(topology.gpu_agent_ordinals[0], UINT32_MAX);
+  iree_hal_amdgpu_topology_deinitialize(&topology);
+}
+
+#endif  // !IREE_HAL_AMDGPU_LIBHSA_STATIC
+
 struct TopologyTest : public ::testing::Test {
   static iree_allocator_t host_allocator;
   static iree_hal_amdgpu_libhsa_t libhsa;

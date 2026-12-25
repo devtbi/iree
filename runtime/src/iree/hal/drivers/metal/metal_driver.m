@@ -381,37 +381,29 @@ static iree_status_t iree_hal_metal_driver_create_device_by_id(
   return status;
 }
 
-static iree_status_t iree_hal_metal_driver_create_device_by_registry_id(
-    iree_hal_driver_t* base_driver, iree_string_view_t driver_name, uint64_t device_registry_id,
-    iree_host_size_t param_count, const iree_string_pair_t* params,
-    const iree_hal_device_create_params_t* create_params, iree_allocator_t host_allocator,
-    iree_hal_device_t** out_device) {
+// Returns the device with the given registry ID or nil if there is none.
+static id<MTLDevice> iree_hal_metal_driver_find_device_by_registry_id(
+    iree_hal_driver_t* base_driver, uint64_t device_registry_id) {
   iree_hal_metal_driver_t* driver = iree_hal_metal_driver_cast(base_driver);
-  IREE_TRACE_ZONE_BEGIN(z0);
-
-  // Scan the devices and find the one with the matching registry ID.
   NSArray<id<MTLDevice>>* devices = driver->devices;
-  id<MTLDevice> found_device = nil;
   for (iree_host_size_t i = 0, e = devices.count; i < e; ++i) {
-    if (device_registry_id == devices[i].registryID) {
-      found_device = devices[i];
-      break;
-    }
+    if (device_registry_id == devices[i].registryID) return devices[i];
   }
+  return nil;
+}
 
-  if (!found_device) {
-    IREE_TRACE_ZONE_END(z0);
-    return iree_make_status(IREE_STATUS_NOT_FOUND,
-                            "Metal device with device registry ID %016" PRIx64 " not found",
-                            device_registry_id);
+// Parses |path| as a decimal device index. Returns false if it contains anything but digits or does
+// not fit.
+static bool iree_hal_metal_parse_device_index(iree_string_view_t path, uint32_t* out_index) {
+  for (iree_host_size_t i = 0; i < path.size; ++i) {
+    if (path.data[i] < '0' || path.data[i] > '9') return false;
   }
-
-  iree_status_t status = iree_hal_metal_driver_create_device_by_id(
-      base_driver, METAL_DEVICE_TO_DEVICE_ID(found_device), param_count, params, create_params,
-      host_allocator, out_device);
-
-  IREE_TRACE_ZONE_END(z0);
-  return status;
+  uint64_t index = 0;
+  if (!iree_string_view_atoi_uint64_base(path, /*base=*/10, &index) || index > UINT32_MAX) {
+    return false;
+  }
+  *out_index = (uint32_t)index;
+  return true;
 }
 
 static iree_status_t iree_hal_metal_driver_create_device_by_path(
@@ -425,23 +417,32 @@ static iree_status_t iree_hal_metal_driver_create_device_by_path(
                                                      host_allocator, out_device);
   }
 
-  // Try parsing as a device ID.
+  // Every decimal index is also a valid hexadecimal registry ID, so only treat the path as an index
+  // if no device has that registry ID.
   uint64_t device_registry_id = 0;
-  if (iree_string_view_atoi_uint64_base(device_path, 16, &device_registry_id)) {
-    return iree_hal_metal_driver_create_device_by_registry_id(
-        base_driver, driver_name, device_registry_id, param_count, params, create_params,
-        host_allocator, out_device);
+  const bool is_registry_id =
+      iree_string_view_atoi_uint64_base(device_path, 16, &device_registry_id);
+  id<MTLDevice> found_device = nil;
+  if (is_registry_id) {
+    found_device =
+        iree_hal_metal_driver_find_device_by_registry_id(base_driver, device_registry_id);
   }
-
-  // Fallback and try to parse as a device index.
+  NSArray<id<MTLDevice>>* devices = iree_hal_metal_driver_cast(base_driver)->devices;
   uint32_t device_index = 0;
-  if (iree_string_view_atoi_uint32(device_path, &device_index)) {
-    id<MTLDevice> found_device;
-    IREE_RETURN_IF_ERROR(iree_hal_metal_driver_find_device_by_index(base_driver, device_index,
-                                                                    host_allocator, &found_device));
+  if (!found_device && iree_hal_metal_parse_device_index(device_path, &device_index) &&
+      device_index < devices.count) {
+    found_device = devices[device_index];
+  }
+  if (found_device) {
     return iree_hal_metal_driver_create_device_by_id(
         base_driver, METAL_DEVICE_TO_DEVICE_ID(found_device), param_count, params, create_params,
         host_allocator, out_device);
+  }
+  if (is_registry_id) {
+    return iree_make_status(
+        IREE_STATUS_NOT_FOUND,
+        "no Metal device with registry ID or index '%.*s'; %d devices enumerated",
+        (int)device_path.size, device_path.data, (int)devices.count);
   }
 
   return iree_make_status(IREE_STATUS_UNIMPLEMENTED, "unsupported device path");
