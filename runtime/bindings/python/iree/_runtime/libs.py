@@ -9,6 +9,8 @@ import os
 import sys
 import warnings
 
+from . import hal_plugins
+
 variant = os.getenv("IREE_PY_RUNTIME", "default")
 if variant == "tracy":
     try:
@@ -29,4 +31,5 @@ else:
 
 libs.name = variant
 libs.library_path = libs.__path__[0]
+hal_plugins.add_installed_plugins(libs.__name__ + "._runtime")
 sys.modules[__name__] = libs

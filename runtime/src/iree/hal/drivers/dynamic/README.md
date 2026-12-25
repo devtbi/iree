@@ -57,3 +57,30 @@ parsed later. The plugin can define its own flags with `IREE_FLAG`.
   plugin.
 
 [`test/plugin.c`](test/plugin.c) is a small example.
+
+## Shipping a plugin in a Python package
+
+A Python package can declare its plugins with an entry point, so that users do
+not have to set `IREE_DYNAMIC_HAL`:
+
+```toml
+[project.entry-points."iree.runtime.hal_plugins"]
+my_driver = "my_package._hal_plugins:hal_plugins"
+```
+
+The entry point is a function without arguments that returns pairs of plugin ID
+and library path:
+
+```python
+def hal_plugins():
+    return [("my_driver", Path(__file__).parent / "libmy_driver.so")]
+```
+
+It runs before `iree.runtime` is loaded, so neither the function nor the modules
+that are imported for it, such as `my_package/__init__.py`, may import
+`iree.runtime`. Put it into a module of its own. It then also works if
+`my_package` is the first to import `iree.runtime`.
+
+`iree.runtime` and the tools in its package add these plugins to
+`IREE_DYNAMIC_HAL` on startup, except for IDs that the variable already contains.
+An entry point that fails is an error.

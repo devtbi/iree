@@ -143,6 +143,7 @@ iree_py_library(
     "iree/runtime/typing.py"
     "iree/runtime/version.py"
     "iree/_runtime/__init__.py"
+    "iree/_runtime/hal_plugins.py"
     "iree/_runtime/libs.py"
     "iree/_runtime/scripts/iree_as_module/__main__.py"
     "iree/_runtime/scripts/iree_benchmark_executable/__main__.py"
