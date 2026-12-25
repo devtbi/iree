@@ -20,6 +20,11 @@ iree_enable_optimization_options(
     "-DIREE_VM_EXT_F64_ENABLE=0"
 )
 
+# HAL plugins resolve runtime symbols from the host that loads them.
+if(IREE_EXPERIMENTAL_RUNTIME_DYNAMIC_PLUGINS)
+  list(REMOVE_ITEM IREE_DEFAULT_COPTS "-fvisibility=hidden")
+endif()
+
 # Must include runtime plugins before processing the runtime sources so that
 # the static link list can be set.
 iree_include_cmake_plugin_dirs(

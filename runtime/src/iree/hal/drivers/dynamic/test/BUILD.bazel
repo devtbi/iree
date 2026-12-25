@@ -1,0 +1,93 @@
+# Copyright 2026 The IREE Authors
+#
+# Licensed under the Apache License v2.0 with LLVM Exceptions.
+# See https://llvm.org/LICENSE.txt for license information.
+# SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
+
+# Plugins link no runtime, which bazel_to_cmake cannot express.
+# bazel-to-cmake: skip
+
+load("@llvm-project//mlir:build_defs.bzl", "cc_headers_only")
+load("@rules_cc//cc:defs.bzl", "cc_binary", "cc_library")
+load("@rules_python//python:defs.bzl", "py_test")
+
+package(
+    default_testonly = True,
+    default_visibility = ["//visibility:public"],
+    licenses = ["notice"],  # Apache 2.0
+)
+
+cc_library(
+    name = "plugin_deps",
+    deps = [
+        "//runtime/src/iree/base",
+        "//runtime/src/iree/base/tooling:flags",
+        "//runtime/src/iree/hal",
+        "//runtime/src/iree/hal/drivers/local_sync:sync_driver",
+    ],
+)
+
+cc_headers_only(
+    name = "plugin_headers",
+    src = ":plugin_deps",
+)
+
+[
+    cc_binary(
+        name = name,
+        srcs = ["plugin.c"],
+        linkopts = select({
+            "@platforms//os:macos": ["-Wl,-undefined,dynamic_lookup"],
+            "//conditions:default": [],
+        }),
+        linkshared = True,
+        local_defines = local_defines,
+        deps = [":plugin_headers"],
+    )
+    for name, local_defines in [
+        ("plugin", []),
+        (
+            "missing_dependency_plugin",
+            ["TEST_PLUGIN_MISSING_DEPENDENCY"],
+        ),
+    ]
+]
+
+cc_binary(
+    name = "host",
+    srcs = ["host.cc"],
+    linkopts = select({
+        "@platforms//os:macos": ["-Wl,-export_dynamic"],
+        "//conditions:default": ["-Wl,--export-dynamic"],
+    }),
+    deps = [
+        "//runtime/src/iree/async/util:proactor_pool",
+        "//runtime/src/iree/base",
+        "//runtime/src/iree/base/threading",
+        "//runtime/src/iree/base/tooling:flags",
+        "//runtime/src/iree/hal",
+        "//runtime/src/iree/hal/drivers/dynamic",
+        "//runtime/src/iree/hal/drivers/local_sync/registration",
+    ],
+)
+
+py_test(
+    name = "dynamic_test",
+    size = "small",
+    srcs = ["dynamic_test.py"],
+    args = [
+        "$(rootpath :host)",
+        "$(rootpath :plugin)",
+        "$(rootpath :missing_dependency_plugin)",
+    ],
+    data = [
+        ":host",
+        ":missing_dependency_plugin",
+        ":plugin",
+    ],
+    target_compatible_with = select({
+        "@platforms//os:linux": [],
+        "@platforms//os:macos": [],
+        "//conditions:default": ["@platforms//:incompatible"],
+    }),
+)

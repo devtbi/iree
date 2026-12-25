@@ -123,6 +123,9 @@ if(IREE_EXTERNAL_HAL_DRIVERS_USED)
   )
 endif()
 
+# Loads drivers from plugins at runtime.
+add_subdirectory(dynamic)
+
 set(_INIT_INTERNAL_DEPS)
 if(IREE_HAL_DRIVER_AMDGPU)
   add_subdirectory(amdgpu)

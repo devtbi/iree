@@ -148,6 +148,10 @@ option(IREE_EXPERIMENTAL_COMPILER_DYNAMIC_PLUGINS "Experimental: builds libIREEC
 if(IREE_EXPERIMENTAL_COMPILER_DYNAMIC_PLUGINS AND WIN32)
   message(FATAL_ERROR "IREE_EXPERIMENTAL_COMPILER_DYNAMIC_PLUGINS is not supported on Windows")
 endif()
+option(IREE_EXPERIMENTAL_RUNTIME_DYNAMIC_PLUGINS "Experimental: exports the runtime symbols from hosts of HAL plugins so dynamically loaded plugins can resolve them" OFF)
+if(IREE_EXPERIMENTAL_RUNTIME_DYNAMIC_PLUGINS AND (WIN32 OR BUILD_SHARED_LIBS))
+  message(FATAL_ERROR "IREE_EXPERIMENTAL_RUNTIME_DYNAMIC_PLUGINS is not supported on Windows or with BUILD_SHARED_LIBS")
+endif()
 
 #-------------------------------------------------------------------------------
 # Custom runtime allocator configuration

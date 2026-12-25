@@ -151,6 +151,18 @@ ABI-affecting build settings. See the
 [compiler plugin documentation](https://github.com/iree-org/iree/blob/main/compiler/src/iree/compiler/PluginAPI/README.md)
 for build requirements and compatibility checks.
 
+### `IREE_EXPERIMENTAL_RUNTIME_DYNAMIC_PLUGINS`
+
+* type: BOOL
+
+Exports the runtime symbols from the hosts of HAL plugins, which are drivers
+loaded from shared libraries at runtime. Defaults to `OFF`. Load plugins with the
+environment variable `IREE_DYNAMIC_HAL=<id>=<path>,...`.
+
+Plugins must use the host's IREE revision and matching ABI-affecting build
+settings. See the
+[HAL plugin documentation](https://github.com/iree-org/iree/blob/main/runtime/src/iree/hal/drivers/dynamic/README.md).
+
 ### `IREE_OUTPUT_FORMAT_C`
 
 * type: BOOL
