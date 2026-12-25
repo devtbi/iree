@@ -318,6 +318,10 @@ jobs:
             ${IREE_DRIVER_OPTIONS}
       - name: CMake - build
         run: cmake --build ${BUILD_DIR} -- -k 0
+      # Drivers open trace zones when they are registered on startup.
+      - name: Start a tool
+        if: matrix.provider == 'console'
+        run: ${BUILD_DIR}/tools/iree-run-module --help
 
   ##############################################################################
   # Full project builds

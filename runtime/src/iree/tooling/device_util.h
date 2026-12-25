@@ -22,7 +22,8 @@ extern "C" {
 iree_status_t iree_hal_initialize_available_drivers(void);
 
 // Initializes drivers as with iree_hal_initialize_available_drivers but prints
-// failures and exits the process. Intended for the start of main().
+// failures and exits the process. Intended for the start of main(), after
+// IREE_TRACE_APP_ENTER().
 void iree_hal_initialize_available_drivers_checked(void);
 
 // Returns the default registry with all available drivers registered. Aborts if

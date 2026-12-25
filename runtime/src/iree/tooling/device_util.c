@@ -52,6 +52,7 @@ void iree_hal_initialize_available_drivers_checked(void) {
   if (iree_status_is_ok(status)) return;
   iree_status_fprint(stderr, status);
   iree_status_free(status);
+  IREE_TRACE_APP_EXIT(EXIT_FAILURE);
   exit(EXIT_FAILURE);
 }
 
