@@ -7,16 +7,56 @@
 import unittest
 from unittest import mock
 
-from iree.runtime import drivers
-from iree.runtime.drivers import DLDeviceType, DriverInfo
+from iree.runtime.drivers import (
+    DLDeviceType,
+    Driver,
+    DriverData,
+    DriverList,
+    DriverRegistry,
+)
 
 # A device type of DLPack that DLDeviceType does not have.
 OTHER_DEVICE_TYPE = 16
 
 
-class DriversTest(unittest.TestCase):
+class DriverTest(unittest.TestCase):
+    def testDriverData(self):
+        driver = DriverData(driver_id="custom", dlpack_type=DLDeviceType.VULKAN)
+        self.assertEqual(driver.get_id(), "custom")
+        self.assertEqual(driver.get_dltype(), DLDeviceType.VULKAN)
+        self.assertEqual(str(driver), "custom")
+
+    def testIsCpu(self):
+        self.assertTrue(DriverList.CPU.is_cpu())
+        self.assertTrue(DriverList.CPU_SYNC.is_cpu())
+        self.assertFalse(DriverList.VULKAN.is_cpu())
+
+    def testOnlyIdentifiersAreCompared(self):
+        class CustomDriver(Driver):
+            def get_id(self):
+                return "custom"
+
+            def get_dltype(self):
+                return DLDeviceType.CUDA
+
+        driver = DriverData(driver_id="custom", dlpack_type=DLDeviceType.VULKAN)
+        for same in (
+            DriverData(driver_id="custom", dlpack_type=DLDeviceType.CPU),
+            CustomDriver(),
+        ):
+            with self.subTest(driver=type(same)):
+                self.assertEqual(driver, same)
+                self.assertEqual(hash(driver), hash(same))
+        self.assertNotEqual(driver, DriverList.VULKAN)
+        self.assertNotEqual(driver, "custom")
+
+
+class DriverRegistryTest(unittest.TestCase):
     def setUp(self):
-        for registry in (drivers._DRIVERS, drivers._DEFAULT_DRIVERS):
+        for registry in (
+            DriverRegistry._registry,
+            DriverRegistry._dlpack_to_driver_map,
+        ):
             patch = mock.patch.dict(registry)
             patch.start()
             self.addCleanup(patch.stop)
@@ -31,37 +71,31 @@ class DriversTest(unittest.TestCase):
             "amdgpu": DLDeviceType.ROCM,
             "hip": DLDeviceType.ROCM,
         }
-        for name, device_type in expected.items():
-            with self.subTest(driver=name):
-                self.assertEqual(
-                    drivers.get_driver_info(name), DriverInfo(name, device_type)
-                )
+        actual = {d.get_id(): d.get_dltype() for d in DriverRegistry.get_drivers()}
+        self.assertEqual(actual, expected)
+        self.assertIs(DriverRegistry.get_driver("vulkan"), DriverList.VULKAN)
 
-    def testDefaultDrivers(self):
-        expected = {
-            DLDeviceType.CPU: "local-task",
-            DLDeviceType.CUDA: "cuda",
-            DLDeviceType.VULKAN: "vulkan",
-            DLDeviceType.METAL: "metal",
-            DLDeviceType.ROCM: "amdgpu",
-        }
-        for device_type, name in expected.items():
-            with self.subTest(device_type=device_type):
-                driver = drivers.get_driver_info_for_device_type(device_type)
-                self.assertEqual(driver.name, name)
-                # Other libraries pass the type as a plain int.
-                self.assertIs(
-                    drivers.get_driver_info_for_device_type(int(device_type)), driver
-                )
+    def testDriversForDeviceTypes(self):
+        for device_type, expected in (
+            (DLDeviceType.CPU, DriverList.CPU),
+            (DLDeviceType.CUDA, DriverList.CUDA),
+            (DLDeviceType.VULKAN, DriverList.VULKAN),
+            (DLDeviceType.METAL, DriverList.METAL),
+            (DLDeviceType.ROCM, DriverList.AMDGPU),
+        ):
+            # Other libraries pass the type as a plain int.
+            for key in (device_type, int(device_type)):
+                with self.subTest(device_type=key):
+                    self.assertIs(
+                        DriverRegistry.get_any_driver_for_dltype(key), expected
+                    )
 
     def testUnknownDriver(self):
-        # The name has to match exactly, repr(HalDevice) is not a driver name.
+        # The identifier has to match exactly, repr(HalDevice) is not one.
         for name in ("unknown", "local-task#0", "Vulkan", ""):
             with self.subTest(driver=name):
-                with self.assertRaisesRegex(
-                    ValueError, f"'{name}' is not registered.*local-sync, local-task"
-                ):
-                    drivers.get_driver_info(name)
+                with self.assertRaisesRegex(KeyError, f"'{name}' not found.*vulkan"):
+                    DriverRegistry.get_driver(name)
 
     def testUnknownDeviceType(self):
         for device_type, name in (
@@ -69,39 +103,19 @@ class DriversTest(unittest.TestCase):
             (OTHER_DEVICE_TYPE, "16"),
         ):
             with self.subTest(device_type=name):
-                with self.assertRaisesRegex(ValueError, f"device type {name}$"):
-                    drivers.get_driver_info_for_device_type(device_type)
+                with self.assertRaisesRegex(KeyError, f"device type '{name}'"):
+                    DriverRegistry.get_any_driver_for_dltype(device_type)
 
-    def testRegisterDeviceTypeOutsideOfEnum(self):
-        driver = DriverInfo("custom", OTHER_DEVICE_TYPE)
-        drivers.register_driver_info(driver)
-        self.assertIs(drivers.get_driver_info("custom"), driver)
-        self.assertIs(
-            drivers.get_driver_info_for_device_type(OTHER_DEVICE_TYPE), driver
-        )
-
-    def testRegisteredDriverIsTheDefault(self):
-        driver = DriverInfo("custom", DLDeviceType.VULKAN)
-        drivers.register_driver_info(driver)
-        self.assertIs(
-            drivers.get_driver_info_for_device_type(DLDeviceType.VULKAN), driver
-        )
-        self.assertEqual(
-            drivers.get_driver_info("vulkan").device_type, DLDeviceType.VULKAN
-        )
-
-    def testRegisterDriverWithoutDLPack(self):
-        drivers.register_driver_info(DriverInfo("custom", DLDeviceType.NONE))
-        self.assertEqual(
-            drivers.get_driver_info("custom").device_type, DLDeviceType.NONE
-        )
-        with self.assertRaisesRegex(ValueError, "device type NONE"):
-            drivers.get_driver_info_for_device_type(DLDeviceType.NONE)
-
-    def testRegisterAgainReplacesDriver(self):
-        driver = DriverInfo("vulkan", OTHER_DEVICE_TYPE)
-        drivers.register_driver_info(driver)
-        self.assertIs(drivers.get_driver_info("vulkan"), driver)
+    def testRegisterDriver(self):
+        for device_type in (DLDeviceType.VULKAN, OTHER_DEVICE_TYPE):
+            with self.subTest(device_type=device_type):
+                driver = DriverData(driver_id="custom", dlpack_type=device_type)
+                DriverRegistry.register_driver(driver)
+                self.assertIs(DriverRegistry.get_driver("custom"), driver)
+                self.assertIs(
+                    DriverRegistry.get_any_driver_for_dltype(device_type), driver
+                )
+        self.assertIs(DriverRegistry.get_driver("vulkan"), DriverList.VULKAN)
 
 
 if __name__ == "__main__":

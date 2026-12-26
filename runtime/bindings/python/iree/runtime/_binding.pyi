@@ -22,6 +22,7 @@ _T = TypeVar("_T")
 HEAP_BUFFER_ALIGNMENT: int
 """Byte alignment of host memory imported without MemoryAccess.UNALIGNED."""
 
+def clear_hal_driver_cache() -> None: ...
 def create_hal_module(
     instance: VmInstance,
     device: Optional[HalDevice] = None,

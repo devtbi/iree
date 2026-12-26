@@ -13,9 +13,19 @@ from unittest import mock
 import numpy as np
 
 import iree.runtime
-from iree.runtime import drivers, system_setup
-from iree.runtime.devices import DLPackDevice, DeviceCache, device_cache
-from iree.runtime.drivers import DLDeviceType, DriverInfo
+from iree.runtime import system_setup
+from iree.runtime.devices import (
+    DLPackDevice,
+    DLPackHalDeviceCache,
+    HalDeviceCache,
+    driver_from_hal_device,
+)
+from iree.runtime.drivers import (
+    DLDeviceType,
+    DriverData,
+    DriverList,
+    DriverRegistry,
+)
 
 
 class FakeDevice:
@@ -54,6 +64,22 @@ class FakeDriver:
         return FakeDevice(self.name, ordinal)
 
 
+class DeviceTestCase(unittest.TestCase):
+    """Starts each test with empty caches and restores the registry after it."""
+
+    def setUp(self):
+        for registry in (
+            DriverRegistry._registry,
+            DriverRegistry._dlpack_to_driver_map,
+        ):
+            patch = mock.patch.dict(registry)
+            patch.start()
+            self.addCleanup(patch.stop)
+        for cache in (HalDeviceCache, DLPackHalDeviceCache):
+            cache.clear()
+            self.addCleanup(cache.clear)
+
+
 class DLPackDeviceTest(unittest.TestCase):
     def testFromTuple(self):
         device = DLPackDevice.from_tuple((7, 1))
@@ -87,43 +113,55 @@ class DLPackDeviceTest(unittest.TestCase):
         # It is not just a tuple.
         self.assertNotEqual(device, (2, 1))
 
+    def testFromHalDeviceWithoutOrdinal(self):
+        for ordinal, error in ((None, "ordinal unavailable"), (-1, "Invalid.*-1")):
+            with self.subTest(ordinal=ordinal):
+                with self.assertRaisesRegex(ValueError, error):
+                    DLPackDevice.from_hal_device(FakeDevice("vulkan", ordinal))
 
-class FakeDeviceTest(unittest.TestCase):
+    def testFromHalDeviceOfUnknownDriver(self):
+        device = FakeDevice("vulkan#0", 0)
+        for function in (DLPackDevice.from_hal_device, driver_from_hal_device):
+            with self.assertRaisesRegex(ValueError, "'vulkan#0' is not registered"):
+                function(device)
+
+
+class FakeDeviceTest(DeviceTestCase):
     def setUp(self):
-        self.cache = DeviceCache()
+        super().setUp()
         self.hal_drivers = {
             name: FakeDriver(name)
-            for name in ("vulkan", "metal", "cuda", "amdgpu", "hip", "local-task")
+            for name in ("vulkan", "metal", "cuda", "amdgpu", "hip", "custom")
         }
-        self.hal_drivers["local-task"].default_ordinal = 0
-        for patch in (
-            mock.patch.object(
-                system_setup, "get_driver", side_effect=self.hal_drivers.__getitem__
-            ),
-            mock.patch.dict(drivers._DRIVERS),
-            mock.patch.dict(drivers._DEFAULT_DRIVERS),
-        ):
-            patch.start()
-            self.addCleanup(patch.stop)
+        patch = mock.patch.object(
+            system_setup, "get_driver", side_effect=self.hal_drivers.__getitem__
+        )
+        patch.start()
+        self.addCleanup(patch.stop)
 
     def testDefaultAndOrdinalShareDevice(self):
         for name in ("vulkan", "metal", "cuda", "amdgpu", "hip"):
+            driver = DriverRegistry.get_driver(name)
             for default_first in (True, False):
                 with self.subTest(driver=name, default_first=default_first):
-                    cache = DeviceCache()
-                    ordinals = (None, 7) if default_first else (7, None)
-                    first, second = (cache.get(name, ordinal) for ordinal in ordinals)
-                    self.assertIs(first, second)
-                    self.assertIs(cache.get(name), first)
-                    other = cache.get(name, 3)
-                    self.assertIsNot(other, first)
-                    self.assertIs(cache.get(name, 3), other)
+                    HalDeviceCache.clear()
+                    if default_first:
+                        default = HalDeviceCache.get_default(driver)
+                        explicit = HalDeviceCache.get_or_create((name, 7))
+                    else:
+                        explicit = HalDeviceCache.get_or_create((name, 7))
+                        default = HalDeviceCache.get_default(driver)
+                    self.assertIs(default, explicit)
+                    other = HalDeviceCache.get_or_create((name, 3))
+                    self.assertIsNot(other, default)
+                    self.assertIs(HalDeviceCache.get_or_create((name, 3)), other)
+                    self.assertIs(HalDeviceCache.get_default(driver), default)
 
     def testCreatesDeviceByUri(self):
-        self.cache.get("cuda", 3)
+        HalDeviceCache.get_or_create(("cuda", 3))
         self.assertEqual(self.hal_drivers["cuda"].created, ["cuda://3"])
 
-    def testGetForDLPack(self):
+    def testDLPackCache(self):
         for device_type, name in (
             (DLDeviceType.CUDA, "cuda"),
             (DLDeviceType.VULKAN, "vulkan"),
@@ -131,50 +169,63 @@ class FakeDeviceTest(unittest.TestCase):
             (DLDeviceType.ROCM, "amdgpu"),
         ):
             with self.subTest(driver=name):
-                device = self.cache.get_for_dlpack(DLPackDevice(int(device_type), 3))
-                self.assertIs(device, self.cache.get(name, 3))
-                self.assertEqual(
-                    DLPackDevice.from_hal_device(device), DLPackDevice(device_type, 3)
-                )
+                dlpack_device = DLPackDevice(int(device_type), 3)
+                device = DLPackHalDeviceCache.get_or_create(dlpack_device)
+                self.assertIs(device, HalDeviceCache.get_or_create((name, 3)))
+                self.assertEqual(DLPackDevice.from_hal_device(device), dlpack_device)
         self.assertEqual(self.hal_drivers["hip"].created, [])
 
-    def testGetForDLPackDeviceTypeOutsideOfEnum(self):
-        with self.assertRaisesRegex(ValueError, "device type 16"):
-            self.cache.get_for_dlpack(DLPackDevice(16, 3))
-        drivers.register_driver_info(DriverInfo("custom", 16))
-        self.hal_drivers["custom"] = FakeDriver("custom")
-        device = self.cache.get_for_dlpack(DLPackDevice(16, 3))
-        self.assertEqual(DLPackDevice.from_hal_device(device), DLPackDevice(16, 3))
+    def testDLPackCacheKeepsTheDriver(self):
+        # A new tensor has to get the same HAL device as existing ones, also if a
+        # plugin has registered its driver in the meantime.
+        dlpack_device = DLPackDevice(DLDeviceType.VULKAN, 3)
+        device = DLPackHalDeviceCache.get_or_create(dlpack_device)
+        DriverRegistry.register_driver(
+            DriverData(driver_id="custom", dlpack_type=DLDeviceType.VULKAN)
+        )
+        self.assertIs(DLPackHalDeviceCache.get_or_create(dlpack_device), device)
+        DLPackHalDeviceCache.clear()
+        self.assertEqual(
+            DLPackHalDeviceCache.get_or_create(dlpack_device).driver_name, "custom"
+        )
+
+    def testDLPackCacheWithDeviceTypeOutsideOfEnum(self):
+        dlpack_device = DLPackDevice(16, 3)
+        with self.assertRaisesRegex(KeyError, "device type '16'"):
+            DLPackHalDeviceCache.get_or_create(dlpack_device)
+        DriverRegistry.register_driver(DriverData(driver_id="custom", dlpack_type=16))
+        device = DLPackHalDeviceCache.get_or_create(dlpack_device)
+        self.assertEqual(DLPackDevice.from_hal_device(device), dlpack_device)
 
     def testDefaultDeviceWithoutOrdinal(self):
         # For example a device that spans multiple GPUs.
         self.hal_drivers["amdgpu"].default_ordinal = None
-        device = self.cache.get("amdgpu")
-        self.assertIs(self.cache.get("amdgpu"), device)
-        with self.assertRaisesRegex(ValueError, "'amdgpu' has no DLPack ordinal"):
+        device = HalDeviceCache.get_default(DriverList.AMDGPU)
+        self.assertIs(HalDeviceCache.get_default(DriverList.AMDGPU), device)
+        with self.assertRaisesRegex(ValueError, "ordinal unavailable for amdgpu"):
             DLPackDevice.from_hal_device(device)
-        self.assertIsNot(self.cache.get("amdgpu", 3), device)
+        self.assertIsNot(HalDeviceCache.get_or_create(("amdgpu", 3)), device)
 
     def testDriverWithoutDLPack(self):
-        drivers.register_driver_info(DriverInfo("custom", DLDeviceType.NONE))
-        self.hal_drivers["custom"] = FakeDriver("custom")
-        device = self.cache.get("custom")
-        self.assertIs(self.cache.get("custom"), device)
+        driver = DriverData(driver_id="custom", dlpack_type=DLDeviceType.NONE)
+        DriverRegistry.register_driver(driver)
+        device = HalDeviceCache.get_default(driver)
+        self.assertIs(HalDeviceCache.get_default(driver), device)
         self.assertEqual(
             DLPackDevice.from_hal_device(device), DLPackDevice(DLDeviceType.NONE, 0)
         )
         # The 0 is not an ordinal.
         for ordinal in (0, 3):
             with self.subTest(ordinal=ordinal):
-                with self.assertRaisesRegex(ValueError, "only its default device"):
-                    self.cache.get("custom", ordinal)
+                with self.assertRaisesRegex(ValueError, "use its default device"):
+                    HalDeviceCache.get_or_create(("custom", ordinal))
         self.assertEqual(self.hal_drivers["custom"].created, ["custom"])
 
     def testChecksCreatedDevice(self):
         for device, error in (
-            (FakeDevice("cuda", 3), "driver name 'cuda'"),
-            (FakeDevice("vulkan", 7), "no device 3, it selected device 7"),
-            (FakeDevice("vulkan", None), "no DLPack ordinal"),
+            (FakeDevice("cuda", 3), "selected family cuda"),
+            (FakeDevice("vulkan", 7), "ordinal 3, backend selected ordinal 7"),
+            (FakeDevice("vulkan", None), "ordinal unavailable"),
         ):
             with self.subTest(error=error):
                 with mock.patch.object(
@@ -183,34 +234,34 @@ class FakeDeviceTest(unittest.TestCase):
                     return_value=device,
                 ):
                     with self.assertRaisesRegex(ValueError, error):
-                        self.cache.get("vulkan", 3)
+                        HalDeviceCache.get_or_create(("vulkan", 3))
                 # The rejected device is not in the cache.
-                self.assertEqual(self.cache.get("vulkan", 3).ordinal, 3)
-                self.cache.clear()
+                device = HalDeviceCache.get_or_create(("vulkan", 3))
+                self.assertEqual(device.ordinal, 3)
+                HalDeviceCache.clear()
 
     def testInvalidOrdinal(self):
-        with self.assertRaisesRegex(ValueError, "Invalid device ordinal -1"):
-            self.cache.get("vulkan", -1)
-        for ordinal in (7.0, "7"):
-            with self.subTest(ordinal=ordinal), self.assertRaises(TypeError):
-                self.cache.get("vulkan", ordinal)
+        for ordinal in (-1, 1.5, 7.0, True, "3"):
+            with self.subTest(ordinal=ordinal):
+                with self.assertRaisesRegex(ValueError, "Invalid DLPack ordinal"):
+                    HalDeviceCache.get_or_create(("vulkan", ordinal))
         self.assertEqual(self.hal_drivers["vulkan"].created, [])
 
     def testClear(self):
-        default, other = self.cache.get("vulkan"), self.cache.get("vulkan", 3)
-        self.cache.clear()
-        self.assertIsNot(self.cache.get("vulkan", 3), other)
-        self.assertIsNot(self.cache.get("vulkan", 7), default)
-        self.assertIs(self.cache.get("vulkan"), self.cache.get("vulkan", 7))
+        default = HalDeviceCache.get_default(DriverList.VULKAN)
+        other = HalDeviceCache.get_or_create(("vulkan", 3))
+        HalDeviceCache.clear()
+        self.assertIsNot(HalDeviceCache.get_or_create(("vulkan", 3)), other)
+        self.assertIsNot(HalDeviceCache.get_default(DriverList.VULKAN), default)
 
-    def testConcurrentGetCreatesOneDevice(self):
+    def testConcurrentUseCreatesOneDevice(self):
         self.hal_drivers["vulkan"].creation_time = 0.05
         num_threads = 8
         barrier = threading.Barrier(num_threads)
 
         def get(_):
             barrier.wait()
-            return self.cache.get("vulkan", 3)
+            return HalDeviceCache.get_or_create(("vulkan", 3))
 
         with ThreadPoolExecutor(num_threads) as executor:
             devices = list(executor.map(get, range(num_threads)))
@@ -219,49 +270,57 @@ class FakeDeviceTest(unittest.TestCase):
             self.assertIs(device, devices[0])
 
 
-class DeviceTest(unittest.TestCase):
+class DeviceTest(DeviceTestCase):
     def testCpuDevices(self):
-        cache = DeviceCache()
-        for name in ("local-task", "local-sync"):
-            with self.subTest(driver=name):
-                device = cache.get(name)
-                self.assertEqual(device.driver_name, name)
+        for driver in (DriverList.CPU, DriverList.CPU_SYNC):
+            with self.subTest(driver=driver):
+                device = HalDeviceCache.get_default(driver)
+                self.assertEqual(driver_from_hal_device(device), driver)
                 self.assertEqual(
                     DLPackDevice.from_hal_device(device),
                     DLPackDevice(DLDeviceType.CPU, 0),
                 )
-                self.assertIs(cache.get(name, 0), device)
-                with self.assertRaisesRegex(ValueError, "no device 1"):
-                    cache.get(name, 1)
+                self.assertIs(
+                    HalDeviceCache.get_or_create((driver.get_id(), 0)), device
+                )
+                with self.assertRaisesRegex(ValueError, "must be zero, got 1"):
+                    HalDeviceCache.get_or_create((driver.get_id(), 1))
         self.assertIs(
-            cache.get_for_dlpack(DLPackDevice(DLDeviceType.CPU, 0)),
-            cache.get("local-task"),
+            DLPackHalDeviceCache.get_or_create(DLPackDevice(DLDeviceType.CPU, 0)),
+            HalDeviceCache.get_default(DriverList.CPU),
         )
 
     def testVulkanDevice(self):
-        cache = DeviceCache()
         try:
-            device = cache.get("vulkan")
+            device = HalDeviceCache.get_default(DriverList.VULKAN)
         except Exception as e:
             self.skipTest(f"Vulkan device unavailable: {e}")
         dlpack_device = DLPackDevice.from_hal_device(device)
         self.assertEqual(dlpack_device.device_type, DLDeviceType.VULKAN)
-        self.assertIs(cache.get("vulkan", dlpack_device.device_idx), device)
-        self.assertIs(cache.get_for_dlpack(dlpack_device), device)
+        self.assertIs(
+            HalDeviceCache.get_or_create(("vulkan", dlpack_device.device_idx)), device
+        )
+        self.assertIs(DLPackHalDeviceCache.get_or_create(dlpack_device), device)
         with self.assertRaises(ValueError):
-            cache.get("vulkan", 1000)
+            HalDeviceCache.get_or_create(("vulkan", 1000))
 
     def testUnknownDriver(self):
-        with self.assertRaisesRegex(ValueError, "'unknown' is not registered"):
-            DeviceCache().get("unknown")
+        with self.assertRaisesRegex(KeyError, "'unknown' not found"):
+            HalDeviceCache.get_or_create(("unknown", 0))
 
-    def testSharedCache(self):
-        self.assertIsInstance(device_cache, DeviceCache)
-        self.assertIs(device_cache.get("local-sync"), device_cache.get("local-sync"))
-        # Independent of the cache for URIs.
+    def testIndependentOfTheCacheForUris(self):
         self.assertIsNot(
-            device_cache.get("local-sync"), iree.runtime.get_device("local-sync")
+            HalDeviceCache.get_default(DriverList.CPU_SYNC),
+            iree.runtime.get_device("local-sync"),
         )
+
+    def testClearAllCaches(self):
+        hal_driver = system_setup.get_driver("local-sync")
+        device = HalDeviceCache.get_default(DriverList.CPU_SYNC)
+        self.assertIs(system_setup.get_driver("local-sync"), hal_driver)
+        HalDeviceCache.clear_all_caches()
+        self.assertIsNot(system_setup.get_driver("local-sync"), hal_driver)
+        self.assertIsNot(HalDeviceCache.get_default(DriverList.CPU_SYNC), device)
 
 
 if __name__ == "__main__":
