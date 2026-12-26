@@ -27,13 +27,15 @@ __all__ = [
 def get_dlpack_device(device: HalDevice) -> tuple[int, int]:
     """Returns the DLPack device type and ordinal of a device.
 
+    For drivers without DLPack support, this is `(DLDeviceType.NONE, 0)`.
+
     Raises:
-        ValueError: If the driver has no DLPack support, or if the device has no
+        ValueError: If the driver is not registered, or if the device has no
             ordinal, for example because it spans multiple GPUs.
     """
     driver = get_driver_info(device.driver_name)
     if driver.device_type == DLDeviceType.NONE:
-        raise ValueError(f"Driver '{driver.name}' has no DLPack support")
+        return driver.device_type, 0
     try:
         ordinal = device.query_i64("hal.device.dlpack", "device_ordinal")
     except ValueError as e:
@@ -98,16 +100,22 @@ class DeviceCache:
         device = self._default_devices.get(driver.name)
         if device is None:
             device = self._create(driver)
-            try:
-                _, ordinal = get_dlpack_device(device)
-            except ValueError:
-                pass  # Only available as the default device.
-            else:
-                device = self._devices.setdefault((driver.name, ordinal), device)
+            if driver.device_type != DLDeviceType.NONE:
+                try:
+                    _, ordinal = get_dlpack_device(device)
+                except ValueError:
+                    pass  # Only available as the default device.
+                else:
+                    device = self._devices.setdefault((driver.name, ordinal), device)
             self._default_devices[driver.name] = device
         return device
 
     def _get_by_ordinal(self, driver: DriverInfo, ordinal: int) -> HalDevice:
+        if driver.device_type == DLDeviceType.NONE:
+            raise ValueError(
+                f"Driver '{driver.name}' has no DLPack support, only its default "
+                "device is available"
+            )
         key = (driver.name, ordinal)
         device = self._devices.get(key)
         if device is None:

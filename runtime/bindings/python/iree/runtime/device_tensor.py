@@ -143,7 +143,8 @@ class DeviceTensor:
     def dlpack_device(self) -> tuple[int, int]:
         """The DLPack device type and ordinal of the device.
 
-        Raises ValueError if the device cannot be identified with DLPack, see
+        The type is `DLDeviceType.NONE` if the driver has no DLPack support. Raises
+        ValueError if the device has no ordinal, see
         `iree.runtime.devices.get_dlpack_device`.
         """
         return get_dlpack_device(self.device)
@@ -199,9 +200,12 @@ class DeviceTensor:
             BufferError: If the device cannot be identified with DLPack.
         """
         try:
-            return self.dlpack_device
+            device_type, ordinal = self.dlpack_device
         except ValueError as e:
             raise BufferError(str(e)) from e
+        if device_type == DLDeviceType.NONE:
+            raise BufferError(f"Driver '{self.driver.name}' has no DLPack support")
+        return device_type, ordinal
 
     def __dlpack__(
         self,

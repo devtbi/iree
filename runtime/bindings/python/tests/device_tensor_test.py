@@ -343,14 +343,16 @@ class ExportTest(DeviceTensorTest):
                 self.assertEqual(tensor.dlpack_device, tensor.__dlpack_device__())
                 self.assertEqual(tensor.dlpack_device[0], tensor.driver.device_type)
 
-    def testDLPackDeviceUnsupported(self):
+    def testDriverWithoutDLPack(self):
         tensor = DeviceTensor.from_numpy(np.arange(3), self.device)
         with mock.patch.dict(
             drivers._DRIVERS,
             {"local-task": DriverInfo("local-task", DLDeviceType.NONE)},
         ):
-            with self.assertRaisesRegex(ValueError, "no DLPack support"):
-                tensor.dlpack_device
+            self.assertEqual(tensor.dlpack_device, (DLDeviceType.NONE, 0))
+            for export in (tensor.__dlpack_device__, tensor.__dlpack__):
+                with self.assertRaisesRegex(BufferError, "no DLPack support"):
+                    export()
 
     def testMap(self):
         usage = BufferUsage.DEFAULT | BufferUsage.MAPPING

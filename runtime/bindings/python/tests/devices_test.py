@@ -122,10 +122,13 @@ class FakeDeviceTest(unittest.TestCase):
         self.hal_drivers["custom"] = FakeDriver("custom")
         device = self.cache.get("custom")
         self.assertIs(self.cache.get("custom"), device)
-        with self.assertRaisesRegex(ValueError, "'custom' has no DLPack support"):
-            get_dlpack_device(device)
-        with self.assertRaisesRegex(ValueError, "'custom' has no DLPack support"):
-            self.cache.get("custom", 3)
+        self.assertEqual(get_dlpack_device(device), (DLDeviceType.NONE, 0))
+        # The 0 is not an ordinal.
+        for ordinal in (0, 3):
+            with self.subTest(ordinal=ordinal):
+                with self.assertRaisesRegex(ValueError, "only its default device"):
+                    self.cache.get("custom", ordinal)
+        self.assertEqual(self.hal_drivers["custom"].created, ["custom"])
 
     def testChecksCreatedDevice(self):
         for device, error in (
