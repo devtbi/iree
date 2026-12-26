@@ -630,6 +630,7 @@ if(IREE_EXPERIMENTAL_RUNTIME_DYNAMIC_PLUGINS)
         "test/hal_plugins_test.py"
       ARGS
         "$<TARGET_FILE:iree_hal_drivers_dynamic_test_plugin>"
+        "$<TARGET_FILE:iree_hal_drivers_dynamic_test_missing_dependency_plugin>"
         ${_HAL_PLUGIN_HOSTS}
       LABELS
         "hostonly"

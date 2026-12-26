@@ -13,8 +13,9 @@ export IREE_DYNAMIC_HAL=<id>=<path>[,<id>=<path>...]
 ```
 
 The host reads the variable once and never unloads a plugin. Invalid entries,
-libraries that cannot be loaded and drivers whose names are already taken are
-errors.
+different paths for the same ID, libraries that cannot be loaded and drivers
+whose names are already taken are errors. If one plugin fails, the host adds the
+drivers of none.
 
 The IREE tools that use devices and the Python package `iree.runtime` load
 plugins on startup. Other applications load them by calling
@@ -35,7 +36,7 @@ in the process may export its symbols.
 ## Building a plugin
 
 A plugin exports a registration function. `<id>` is the name used in
-`IREE_DYNAMIC_HAL`:
+`IREE_DYNAMIC_HAL`, which must be a C identifier:
 
 ```c
 IREE_API_EXPORT __attribute__((visibility("default"))) iree_status_t
@@ -43,8 +44,8 @@ iree_hal_<id>_driver_module_register(iree_hal_driver_registry_t* registry);
 ```
 
 The function registers driver factories, as the built-in drivers do. It must not
-initialize the drivers of the host again, create devices or read flags, which are
-parsed later. The plugin can define its own flags with `IREE_FLAG`.
+create devices or read flags, which are parsed later. Initializing the drivers of
+the host again is an error. The plugin can define its own flags with `IREE_FLAG`.
 
 * Use the headers of the runtime, but do not link its libraries. A plugin with
   its own copy would not share flags and other global state with the host.
@@ -54,8 +55,7 @@ parsed later. The plugin can define its own flags with `IREE_FLAG`.
 * Use the IREE revision and the build settings of the host. There is no stable
   ABI and no check for mismatches.
 * Runtime libraries that the host does not use are not part of it, and CMake
-  builds do not export third-party libraries such as flatcc. Link those into the
-  plugin.
+  builds do not export the symbols of flatcc. Link those into the plugin.
 
 [`test/plugin.c`](test/plugin.c) is a small example.
 
@@ -83,5 +83,6 @@ that are imported for it, such as `my_package/__init__.py`, may import
 `my_package` is the first to import `iree.runtime`.
 
 `iree.runtime` and the tools in its package add these plugins to
-`IREE_DYNAMIC_HAL` on startup, except for IDs that the variable already contains.
-An entry point that fails is an error.
+`IREE_DYNAMIC_HAL` on startup. To use another build of an installed plugin,
+uninstall its package, as different paths for the same ID are an error. An entry
+point that fails is an error, too.

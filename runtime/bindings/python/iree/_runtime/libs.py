@@ -31,5 +31,5 @@ else:
 
 libs.name = variant
 libs.library_path = libs.__path__[0]
-hal_plugins.add_installed_plugins(libs.__name__ + "._runtime")
+hal_plugins.discover(libs.__name__ + "._runtime")
 sys.modules[__name__] = libs

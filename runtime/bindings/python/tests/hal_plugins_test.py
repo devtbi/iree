@@ -16,14 +16,14 @@ import textwrap
 import unittest
 from pathlib import Path
 
-PLUGIN = os.path.realpath(sys.argv[1])
+PLUGIN, MISSING_DEPENDENCY_PLUGIN = map(os.path.realpath, sys.argv[1:3])
 
 
 class HalPluginsTest(unittest.TestCase):
     def run_python(self, code, plugins=None, entry_points=()):
         """Runs code with installed entry points, given as function bodies."""
         env = dict(os.environ)
-        for name in ("IREE_DYNAMIC_HAL", "IREE_PY_RUNTIME_FLAGS"):
+        for name in ("IREE_DYNAMIC_HAL", "IREE_PY_RUNTIME", "IREE_PY_RUNTIME_FLAGS"):
             env.pop(name, None)
         if plugins is not None:
             env["IREE_DYNAMIC_HAL"] = plugins
@@ -51,14 +51,31 @@ class HalPluginsTest(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         return result.stdout
 
-    def test_create_device(self):
+    def test_no_plugins(self):
         code = """
+            import iree.runtime as rt
+            assert rt.get_driver("local-sync").create_default_device()
+        """
+        for plugins in (None, ""):
+            with self.subTest(plugins=plugins):
+                self.run_python(code, plugins)
+
+    def test_create_device(self):
+        # The variable is read once.
+        code = f"""
+            import ctypes
+            import importlib
             import os
             os.environ["IREE_PY_RUNTIME_FLAGS"] = "--test_plugin_value=31"
             import iree.runtime as rt
+            assert rt.get_driver("test-plugin").create_default_device()
+            os.environ["IREE_DYNAMIC_HAL"] = "test_plugin=/no/such/plugin"
+            importlib.reload(rt)
             for name in ("test-plugin", "local-sync"):
                 assert rt.query_available_drivers().count(name) == 1
                 assert rt.get_driver(name).create_default_device()
+            plugin = ctypes.CDLL({PLUGIN!r})
+            assert plugin.iree_hal_test_plugin_registration_count() == 1
         """
         self.run_python(code, plugins=f"test_plugin={PLUGIN}")
 
@@ -70,32 +87,67 @@ class HalPluginsTest(unittest.TestCase):
                 except ImportError as e:
                     print(e)
         """
-        output = self.run_python(code, plugins=f"test_failure={PLUGIN}")
-        self.assertEqual(output.count("test registration failure"), 2, output)
-        self.assertEqual(output.count(f"plugin 'test_failure={PLUGIN}'"), 2, output)
+        for plugins, *errors in (
+            ("test_plugin=/no/such/plugin", "/no/such/plugin"),
+            (
+                f"missing={PLUGIN}",
+                "symbol 'iree_hal_missing_driver_module_register'",
+            ),
+            (
+                f"test_plugin={MISSING_DEPENDENCY_PLUGIN}",
+                "iree_hal_test_plugin_missing_dependency",
+            ),
+            (
+                f"test_failure={PLUGIN}",
+                "test registration failure",
+                f"registering HAL 'test_failure' from '{PLUGIN}'",
+            ),
+            (f"test_recursion={PLUGIN}", "recursive default driver initialization"),
+        ):
+            with self.subTest(plugins=plugins):
+                output = self.run_python(code, plugins)
+                for error in errors:
+                    self.assertEqual(output.count(error), 2, output)
 
     def test_entry_point(self):
         code = """
             import os
+            os.environ["IREE_PY_RUNTIME_FLAGS"] = "--test_plugin_value=31"
             import iree.runtime as rt
             assert rt.query_available_drivers().count("test-plugin") == 1
+            assert rt.get_driver("test-plugin").create_default_device()
             print(os.environ["IREE_DYNAMIC_HAL"])
         """
         entry = f"test_plugin={PLUGIN}"
         returns_plugin = f"return [('test_plugin', {PLUGIN!r})]"
-        returns_other_path = "return [('test_plugin', '/other')]"
         sets_variable = (
             f"import os; os.environ['IREE_DYNAMIC_HAL'] = {entry!r}; return []"
         )
         for plugins, entry_points in (
             (None, [returns_plugin, "return []"]),
-            (None, [returns_other_path, sets_variable]),
+            (None, [f"yield 'test_plugin', {PLUGIN!r}"]),
+            (None, [returns_plugin, returns_plugin]),
+            (None, [returns_plugin, sets_variable]),
             (entry, [returns_plugin]),
-            (entry, [returns_other_path]),
         ):
             with self.subTest(plugins=plugins, entry_points=entry_points):
                 output = self.run_python(code, plugins, entry_points)
                 self.assertEqual(output.strip(), entry)
+
+    def test_conflicting_paths(self):
+        code = """
+            try:
+                import iree.runtime
+            except ImportError as e:
+                print(e)
+        """
+        other = os.path.realpath(sys.executable)
+        returns_other_path = f"return [('test_plugin', {other!r})]"
+        output = self.run_python(code, f"test_plugin={PLUGIN}", [returns_other_path])
+        self.assertIn(
+            f"HAL id 'test_plugin' has conflicting paths '{PLUGIN}' and '{other}'",
+            output,
+        )
 
     def test_entry_point_errors(self):
         code = """
@@ -103,24 +155,26 @@ class HalPluginsTest(unittest.TestCase):
             for _ in range(2):
                 try:
                     import iree.runtime
-                except ImportError as e:
-                    print(e)
+                except (ImportError, TypeError, ValueError) as e:
+                    print(f"{type(e).__name__}: {e}")
             assert "IREE_DYNAMIC_HAL" not in os.environ
         """
+        imports_runtime = "import iree._runtime_libs._runtime"
         for body, error in (
-            ("raise ValueError('test error')", "ValueError: test error"),
-            ("return 1", "TypeError"),
-            ("return ['test_plugin']", "ValueError"),
-            ("return [('test_plugin', None)]", "TypeError"),
+            ("raise ValueError('test error')", "failed: test error"),
+            ("return 1", "failed: 'int' object is not iterable"),
+            ("return ['ab']", "must return (id, path) pairs, got 'ab'"),
+            ("return [('test_plugin',)]", "must return (id, path) pairs"),
+            ("return [('', '/a')]", "returned an invalid request"),
+            ("return [('test_plugin', None)]", "returned an invalid request"),
+            ("return [('test_plugin', '')]", "returned an invalid request"),
             ("return [('test_plugin', '/a,b')]", "contains a comma"),
-            (
-                "import iree._runtime_libs._runtime; return []",
-                "must not import the native runtime",
-            ),
+            (f"{imports_runtime}; return []", "imported the native runtime"),
+            (f"{imports_runtime}; yield 'a', '/a'", "imported the native runtime"),
         ):
             with self.subTest(body=body):
                 output = self.run_python(code, entry_points=[body])
-                self.assertEqual(output.count("plugin_package_0:hal_plugins"), 2)
+                self.assertEqual(output.count("entry point 'plugin_package_0'"), 2)
                 self.assertEqual(output.count(error), 2, output)
 
 

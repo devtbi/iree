@@ -122,6 +122,17 @@ IREE_API_EXPORT iree_status_t iree_hal_driver_registry_unregister_factory(
     iree_hal_driver_registry_t* registry,
     const iree_hal_driver_factory_t* factory);
 
+// Atomically imports borrowed factories from |source| into |target|. Identical
+// factory pointers are skipped. Empty or duplicate names and capacity errors
+// leave |target| unchanged. Snapshots the source under its lock, then publishes
+// under the target lock. Callers must keep factories and enumeration data alive
+// and immutable across that interval (including concurrent unregistration) and
+// until both registries and any created objects no longer use them. Does not
+// transfer ownership. Other registry synchronization requirements are
+// unchanged.
+IREE_API_EXPORT iree_status_t iree_hal_driver_registry_import(
+    iree_hal_driver_registry_t* source, iree_hal_driver_registry_t* target);
+
 // Enumerates all drivers from registered factories and returns them as a list.
 // The provided |host_allocator| will be used to allocate the returned list and
 // after the caller is done with it |out_driver_infos| must be freed with that

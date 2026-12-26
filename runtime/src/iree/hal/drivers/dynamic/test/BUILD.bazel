@@ -17,13 +17,22 @@ package(
     licenses = ["notice"],  # Apache 2.0
 )
 
+POSIX_ONLY = select({
+    "@platforms//os:linux": [],
+    "@platforms//os:macos": [],
+    "//conditions:default": ["@platforms//:incompatible"],
+})
+
 cc_library(
     name = "plugin_deps",
     deps = [
         "//runtime/src/iree/base",
         "//runtime/src/iree/base/tooling:flags",
         "//runtime/src/iree/hal",
+        "//runtime/src/iree/hal/drivers/dynamic",
         "//runtime/src/iree/hal/drivers/local_sync:sync_driver",
+        "//runtime/src/iree/hal/local:executable_plugin_manager",
+        "//runtime/src/iree/tooling:device_util",
     ],
 )
 
@@ -35,40 +44,58 @@ cc_headers_only(
 [
     cc_binary(
         name = name,
-        srcs = ["plugin.c"],
+        srcs = [src],
         linkopts = select({
             "@platforms//os:macos": ["-Wl,-undefined,dynamic_lookup"],
             "//conditions:default": [],
         }),
         linkshared = True,
         local_defines = local_defines,
+        target_compatible_with = POSIX_ONLY,
         deps = [":plugin_headers"],
     )
-    for name, local_defines in [
-        ("plugin", []),
+    for name, src, local_defines in [
+        ("fixture", "fixture.c", []),
+        ("plugin", "plugin.c", []),
         (
             "missing_dependency_plugin",
+            "plugin.c",
             ["TEST_PLUGIN_MISSING_DEPENDENCY"],
         ),
     ]
 ]
 
-cc_binary(
-    name = "host",
+cc_library(
+    name = "host_impl",
     srcs = ["host.cc"],
-    linkopts = select({
-        "@platforms//os:macos": ["-Wl,-export_dynamic"],
-        "//conditions:default": ["-Wl,--export-dynamic"],
-    }),
+    target_compatible_with = POSIX_ONLY,
     deps = [
-        "//runtime/src/iree/async/util:proactor_pool",
         "//runtime/src/iree/base",
-        "//runtime/src/iree/base/threading",
         "//runtime/src/iree/base/tooling:flags",
         "//runtime/src/iree/hal",
         "//runtime/src/iree/hal/drivers/dynamic",
         "//runtime/src/iree/hal/drivers/local_sync/registration",
+        "//runtime/src/iree/hal/local:executable_plugin_manager",
+        "//runtime/src/iree/hal/local/plugins:system_library_plugin",
     ],
+    alwayslink = True,
+)
+
+cc_binary(
+    name = "host",
+    linkopts = select({
+        "@platforms//os:macos": ["-Wl,-export_dynamic"],
+        "//conditions:default": ["-Wl,--export-dynamic"],
+    }),
+    target_compatible_with = POSIX_ONLY,
+    deps = [":host_impl"],
+)
+
+cc_binary(
+    name = "host_shared",
+    linkshared = True,
+    target_compatible_with = POSIX_ONLY,
+    deps = [":host_impl"],
 )
 
 py_test(
@@ -77,17 +104,13 @@ py_test(
     srcs = ["dynamic_test.py"],
     args = [
         "$(rootpath :host)",
-        "$(rootpath :plugin)",
-        "$(rootpath :missing_dependency_plugin)",
+        "$(rootpath :fixture)",
+        "$(rootpath :host_shared)",
     ],
     data = [
+        ":fixture",
         ":host",
-        ":missing_dependency_plugin",
-        ":plugin",
+        ":host_shared",
     ],
-    target_compatible_with = select({
-        "@platforms//os:linux": [],
-        "@platforms//os:macos": [],
-        "//conditions:default": ["@platforms//:incompatible"],
-    }),
+    target_compatible_with = POSIX_ONLY,
 )

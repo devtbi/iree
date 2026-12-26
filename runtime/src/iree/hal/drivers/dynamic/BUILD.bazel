@@ -20,6 +20,7 @@ iree_runtime_cc_library(
         "//build_tools:dl",
         "//runtime/src/iree/base",
         "//runtime/src/iree/base/threading",
+        "//runtime/src/iree/base/tooling:flags",
         "//runtime/src/iree/hal",
     ],
 )

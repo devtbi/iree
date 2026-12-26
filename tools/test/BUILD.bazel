@@ -134,6 +134,11 @@ iree_lit_test_suite(
     ],
 )
 
+HAL_PLUGINS = [
+    "//runtime/src/iree/hal/drivers/dynamic/test:plugin",
+    "//runtime/src/iree/hal/drivers/dynamic/test:missing_dependency_plugin",
+]
+
 HAL_PLUGIN_HOSTS = [
     "//tools:iree-benchmark-executable",
     "//tools:iree-benchmark-module",
@@ -149,11 +154,11 @@ py_test(
     name = "hal_plugins_test",
     size = "small",
     srcs = ["hal_plugins_test.py"],
-    args = ["$(rootpath //runtime/src/iree/hal/drivers/dynamic/test:plugin)"] + [
-        "$(rootpath %s)" % tool
-        for tool in HAL_PLUGIN_HOSTS
+    args = [
+        "$(rootpath %s)" % target
+        for target in HAL_PLUGINS + HAL_PLUGIN_HOSTS
     ],
-    data = ["//runtime/src/iree/hal/drivers/dynamic/test:plugin"] + HAL_PLUGIN_HOSTS,
+    data = HAL_PLUGINS + HAL_PLUGIN_HOSTS,
     tags = [
         "hostonly",
         "skip-bazel_to_cmake",

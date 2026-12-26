@@ -27,8 +27,15 @@
 // Shared driver registry
 //===----------------------------------------------------------------------===//
 
+#if defined(IREE_COMPILER_MSVC)
+#define iree_thread_local __declspec(thread)
+#else
+#define iree_thread_local _Thread_local
+#endif  // IREE_COMPILER_MSVC
+
 static iree_once_flag iree_hal_driver_registry_init_flag = IREE_ONCE_FLAG_INIT;
 static iree_status_t iree_hal_driver_registry_init_status;
+static iree_thread_local bool iree_hal_driver_registry_initializing;
 static void iree_hal_driver_registry_init(void) {
   IREE_TRACE_ZONE_BEGIN(z0);
   iree_hal_driver_registry_t* registry = iree_hal_driver_registry_default();
@@ -42,8 +49,15 @@ static void iree_hal_driver_registry_init(void) {
 }
 
 iree_status_t iree_hal_initialize_available_drivers(void) {
+  // iree_call_once would deadlock.
+  if (iree_hal_driver_registry_initializing) {
+    return iree_make_status(IREE_STATUS_FAILED_PRECONDITION,
+                            "recursive default driver initialization");
+  }
+  iree_hal_driver_registry_initializing = true;
   iree_call_once(&iree_hal_driver_registry_init_flag,
                  iree_hal_driver_registry_init);
+  iree_hal_driver_registry_initializing = false;
   return iree_status_clone(iree_hal_driver_registry_init_status);
 }
 

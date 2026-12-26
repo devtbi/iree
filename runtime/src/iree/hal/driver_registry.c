@@ -157,6 +157,112 @@ IREE_API_EXPORT iree_status_t iree_hal_driver_registry_unregister_factory(
   return status;
 }
 
+typedef struct iree_hal_driver_factory_infos_t {
+  iree_host_size_t count;
+  const iree_hal_driver_info_t* infos;
+} iree_hal_driver_factory_infos_t;
+
+static iree_status_t iree_hal_driver_registry_import_locked(
+    iree_host_size_t source_count,
+    const iree_hal_driver_factory_t* const* source_factories,
+    const iree_hal_driver_factory_infos_t* source_infos,
+    iree_hal_driver_registry_t* target) {
+  iree_hal_driver_factory_infos_t
+      target_infos[IREE_HAL_MAX_DRIVER_FACTORY_COUNT];
+  const iree_hal_driver_factory_t* additions[IREE_HAL_MAX_DRIVER_FACTORY_COUNT];
+  iree_host_size_t addition_count = 0;
+  for (iree_host_size_t i = 0; i < target->factory_count; ++i) {
+    const iree_hal_driver_factory_t* factory = target->factories[i];
+    IREE_RETURN_IF_ERROR(factory->enumerate(
+        factory->self, &target_infos[i].count, &target_infos[i].infos));
+  }
+  for (iree_host_size_t i = 0; i < source_count; ++i) {
+    const iree_hal_driver_factory_t* factory = source_factories[i];
+    bool present = false;
+    for (iree_host_size_t k = 0; k < target->factory_count; ++k) {
+      present |= factory == target->factories[k];
+    }
+    if (!present) additions[addition_count++] = factory;
+
+    for (iree_host_size_t j = 0; j < source_infos[i].count; ++j) {
+      iree_string_view_t name = source_infos[i].infos[j].driver_name;
+      if (!name.data || !name.size) {
+        return iree_make_status(IREE_STATUS_INVALID_ARGUMENT,
+                                "driver name must not be empty");
+      }
+      for (iree_host_size_t k = 0; k <= i; ++k) {
+        iree_host_size_t count = k == i ? j : source_infos[k].count;
+        for (iree_host_size_t l = 0; l < count; ++l) {
+          if (iree_string_view_equal(name,
+                                     source_infos[k].infos[l].driver_name)) {
+            return iree_make_status(IREE_STATUS_ALREADY_EXISTS,
+                                    "duplicate source driver '%.*s'",
+                                    (int)name.size, name.data);
+          }
+        }
+      }
+      for (iree_host_size_t k = 0; k < target->factory_count; ++k) {
+        if (factory == target->factories[k]) continue;
+        for (iree_host_size_t l = 0; l < target_infos[k].count; ++l) {
+          if (iree_string_view_equal(name,
+                                     target_infos[k].infos[l].driver_name)) {
+            return iree_make_status(IREE_STATUS_ALREADY_EXISTS,
+                                    "destination already has driver '%.*s'",
+                                    (int)name.size, name.data);
+          }
+        }
+      }
+    }
+  }
+  // Match the existing registration limit, including its reserved final slot.
+  if (addition_count && target->factory_count + addition_count >=
+                            IREE_ARRAYSIZE(target->factories)) {
+    return iree_make_status(IREE_STATUS_RESOURCE_EXHAUSTED,
+                            "driver factory capacity exceeded");
+  }
+  memcpy((void*)&target->factories[target->factory_count], additions,
+         addition_count * sizeof(additions[0]));
+  target->factory_count += addition_count;
+  return iree_ok_status();
+}
+
+IREE_API_EXPORT iree_status_t iree_hal_driver_registry_import(
+    iree_hal_driver_registry_t* source, iree_hal_driver_registry_t* target) {
+  IREE_ASSERT_ARGUMENT(source);
+  IREE_ASSERT_ARGUMENT(target);
+  if (source == target) return iree_ok_status();
+  // Snapshot borrowed, immutable metadata before locking the destination.
+  // A factory callback must never be invoked with both registry locks held.
+  const iree_hal_driver_factory_t* factories[IREE_HAL_MAX_DRIVER_FACTORY_COUNT];
+  iree_hal_driver_factory_infos_t infos[IREE_HAL_MAX_DRIVER_FACTORY_COUNT];
+  iree_slim_mutex_lock(&source->mutex);
+  iree_host_size_t count = source->factory_count;
+  memcpy((void*)factories, source->factories, count * sizeof(factories[0]));
+  iree_status_t status = iree_ok_status();
+  for (iree_host_size_t i = 0; i < count; ++i) {
+    if (!factories[i]->enumerate) {
+      status = iree_make_status(IREE_STATUS_INVALID_ARGUMENT,
+                                "factory must implement enumeration");
+      break;
+    }
+    status = factories[i]->enumerate(factories[i]->self, &infos[i].count,
+                                     &infos[i].infos);
+    if (!iree_status_is_ok(status)) break;
+    if (infos[i].count && !infos[i].infos) {
+      status = iree_make_status(IREE_STATUS_INVALID_ARGUMENT,
+                                "factory returned null driver metadata");
+      break;
+    }
+  }
+  iree_slim_mutex_unlock(&source->mutex);
+  IREE_RETURN_IF_ERROR(status);
+  iree_slim_mutex_lock(&target->mutex);
+  status =
+      iree_hal_driver_registry_import_locked(count, factories, infos, target);
+  iree_slim_mutex_unlock(&target->mutex);
+  return status;
+}
+
 // Computes the total byte size required to store driver info strings.
 static iree_host_size_t iree_hal_driver_info_compute_storage_size(
     const iree_hal_driver_info_t* driver_info) {

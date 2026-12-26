@@ -452,6 +452,7 @@ if(TARGET iree_hal_drivers_dynamic_test_plugin)
       "tests/hal_plugins_test.py"
     ARGS
       "$<TARGET_FILE:iree_hal_drivers_dynamic_test_plugin>"
+      "$<TARGET_FILE:iree_hal_drivers_dynamic_test_missing_dependency_plugin>"
     SCRIPT
   )
 endif()

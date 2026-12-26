@@ -4,13 +4,15 @@
 // See https://llvm.org/LICENSE.txt for license information.
 // SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 
-// HAL plugin for tests that wraps the local-sync driver of the host. It is
-// built with the runtime headers only and uses the runtime of the host.
+// HAL plugin for the tests of the tools and Python bindings that wraps the
+// local-sync driver of the host. It is built with the runtime headers only and
+// uses the runtime of the host.
 
 #include "iree/base/api.h"
 #include "iree/base/tooling/flags.h"
 #include "iree/hal/api.h"
 #include "iree/hal/drivers/local_sync/sync_driver.h"
+#include "iree/tooling/device_util.h"
 
 #if defined(TEST_PLUGIN_MISSING_DEPENDENCY)
 void iree_hal_test_plugin_missing_dependency(void);
@@ -50,8 +52,15 @@ static iree_status_t test_plugin_factory_try_create(
   return status;
 }
 
+static int registration_count = 0;
+
+IREE_API_EXPORT int iree_hal_test_plugin_registration_count(void) {
+  return registration_count;
+}
+
 IREE_API_EXPORT iree_status_t iree_hal_test_plugin_driver_module_register(
     iree_hal_driver_registry_t* registry) {
+  ++registration_count;
 #if defined(TEST_PLUGIN_MISSING_DEPENDENCY)
   iree_hal_test_plugin_missing_dependency();
 #endif  // TEST_PLUGIN_MISSING_DEPENDENCY
@@ -63,18 +72,13 @@ IREE_API_EXPORT iree_status_t iree_hal_test_plugin_driver_module_register(
   return iree_hal_driver_registry_register_factory(registry, &factory);
 }
 
-// Registers a second driver with the same name.
-IREE_API_EXPORT iree_status_t iree_hal_test_collision_driver_module_register(
-    iree_hal_driver_registry_t* registry) {
-  static const iree_hal_driver_factory_t factory = {
-      .self = NULL,
-      .enumerate = test_plugin_factory_enumerate,
-      .try_create = test_plugin_factory_try_create,
-  };
-  return iree_hal_driver_registry_register_factory(registry, &factory);
-}
-
 IREE_API_EXPORT iree_status_t iree_hal_test_failure_driver_module_register(
     iree_hal_driver_registry_t* registry) {
   return iree_make_status(IREE_STATUS_ABORTED, "test registration failure");
+}
+
+// Starts the registration that it is part of again.
+IREE_API_EXPORT iree_status_t iree_hal_test_recursion_driver_module_register(
+    iree_hal_driver_registry_t* registry) {
+  return iree_hal_initialize_available_drivers();
 }

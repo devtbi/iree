@@ -21,6 +21,7 @@ iree_cc_library(
     ${CMAKE_DL_LIBS}
     iree::base
     iree::base::threading
+    iree::base::tooling::flags
     iree::hal
   PUBLIC
 )

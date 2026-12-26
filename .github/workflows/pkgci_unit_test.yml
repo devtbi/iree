@@ -85,10 +85,15 @@ jobs:
         run: |
           source ${VENV_DIR}/bin/activate
           plugin="${RUNNER_TEMP}/plugin.so"
-          cc -shared -fPIC -Iruntime/src -o "${plugin}" \
-            runtime/src/iree/hal/drivers/dynamic/test/plugin.c
-          python runtime/bindings/python/tests/hal_plugins_test.py "${plugin}"
-          python tools/test/hal_plugins_test.py "${plugin}" \
+          missing_dependency_plugin="${RUNNER_TEMP}/missing_dependency_plugin.so"
+          source=runtime/src/iree/hal/drivers/dynamic/test/plugin.c
+          cc -shared -fPIC -Iruntime/src -o "${plugin}" "${source}"
+          cc -shared -fPIC -Iruntime/src -DTEST_PLUGIN_MISSING_DEPENDENCY \
+            -o "${missing_dependency_plugin}" "${source}"
+          python runtime/bindings/python/tests/hal_plugins_test.py \
+            "${plugin}" "${missing_dependency_plugin}"
+          python tools/test/hal_plugins_test.py \
+            "${plugin}" "${missing_dependency_plugin}" \
             "$(python -c 'import iree._runtime_libs as l; print(l.__path__[0])')/iree-run-module"
       - name: Validate compiler wheel
         run: |

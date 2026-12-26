@@ -11,7 +11,9 @@ import sys
 import unittest
 from pathlib import Path
 
-PLUGIN, *TOOLS = (str(Path(arg).resolve()) for arg in sys.argv[1:])
+PLUGIN, MISSING_DEPENDENCY_PLUGIN, *TOOLS = (
+    str(Path(arg).resolve()) for arg in sys.argv[1:]
+)
 assert TOOLS
 
 
@@ -34,13 +36,34 @@ class HalPluginsTest(unittest.TestCase):
                 self.assertEqual(result.returncode, 0, result.stderr)
                 self.assertIn("--device=test-plugin://", result.stdout)
 
-    def test_error(self):
+    def test_no_plugins(self):
         for tool in TOOLS:
             with self.subTest(tool=Path(tool).name):
-                result = self.run_tool(tool, f"test_failure={PLUGIN}", "--help")
-                self.assertEqual(result.returncode, 1, result.stderr)
-                self.assertIn("test registration failure", result.stderr)
-                self.assertIn(f"plugin 'test_failure={PLUGIN}'", result.stderr)
+                result = self.run_tool(tool, "", "--dump_devices=local-sync")
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertIn("--device=local-sync://", result.stdout)
+
+    def test_errors(self):
+        # Reported before flags are parsed, as plugins may define flags.
+        for plugins, *errors in (
+            ("test_plugin=/no/such/plugin", "/no/such/plugin"),
+            (
+                f"test_plugin={MISSING_DEPENDENCY_PLUGIN}",
+                "iree_hal_test_plugin_missing_dependency",
+            ),
+            (
+                f"test_failure={PLUGIN}",
+                "test registration failure",
+                f"registering HAL 'test_failure' from '{PLUGIN}'",
+            ),
+            (f"test_recursion={PLUGIN}", "recursive default driver initialization"),
+        ):
+            for tool in TOOLS:
+                with self.subTest(tool=Path(tool).name, plugins=plugins):
+                    result = self.run_tool(tool, plugins, "--help")
+                    self.assertEqual(result.returncode, 1, result.stderr)
+                    for error in errors:
+                        self.assertIn(error, result.stderr)
 
 
 if __name__ == "__main__":

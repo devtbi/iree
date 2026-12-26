@@ -17,8 +17,8 @@ extern "C" {
 // Registers all linked drivers and the drivers of HAL plugins named by the
 // IREE_DYNAMIC_HAL environment variable with the default registry. Must be
 // called before parsing flags, as plugins may define flags. The drivers are
-// registered once and later calls return the same result. Must not be called
-// while a driver is being registered.
+// registered once and later calls return the same result. Recursive calls, such
+// as from a plugin, are an error.
 iree_status_t iree_hal_initialize_available_drivers(void);
 
 // Initializes drivers as with iree_hal_initialize_available_drivers but prints
