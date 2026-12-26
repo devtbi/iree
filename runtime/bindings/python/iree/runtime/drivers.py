@@ -7,7 +7,6 @@
 
 import dataclasses
 import enum
-import threading
 
 __all__ = [
     "DLDeviceType",
@@ -54,26 +53,17 @@ class DriverInfo:
 
 _DRIVERS: dict[str, DriverInfo] = {}
 _DEFAULT_DRIVERS: dict[int, DriverInfo] = {}
-_REGISTRATION_LOCK = threading.Lock()
 
 
 def register_driver_info(driver: DriverInfo) -> None:
     """Registers a driver, so that its devices can hold a `DeviceTensor`.
 
-    The first driver with a device type stays the default for this type.
-
-    Raises:
-        ValueError: If the driver is registered with another device type.
+    It replaces a driver with the same name and becomes the default driver for its
+    device type.
     """
-    with _REGISTRATION_LOCK:
-        registered = _DRIVERS.setdefault(driver.name, driver)
-        if registered != driver:
-            raise ValueError(
-                f"Driver '{driver.name}' is already registered with the DLPack "
-                f"device type {device_type_name(registered.device_type)}"
-            )
-        if driver.device_type != DLDeviceType.NONE:
-            _DEFAULT_DRIVERS.setdefault(driver.device_type, driver)
+    _DRIVERS[driver.name] = driver
+    if driver.device_type != DLDeviceType.NONE:
+        _DEFAULT_DRIVERS[driver.device_type] = driver
 
 
 def get_driver_info(name: str) -> DriverInfo:
@@ -106,14 +96,15 @@ def get_driver_info_for_device_type(device_type: int) -> DriverInfo:
     return driver
 
 
+# The last driver of a device type is its default.
 for _driver in (
-    DriverInfo("local-task", DLDeviceType.CPU),
     DriverInfo("local-sync", DLDeviceType.CPU),
+    DriverInfo("local-task", DLDeviceType.CPU),
     DriverInfo("vulkan", DLDeviceType.VULKAN),
     DriverInfo("metal", DLDeviceType.METAL),
     DriverInfo("cuda", DLDeviceType.CUDA),
-    # Before hip, because it is the newer driver for the same devices.
-    DriverInfo("amdgpu", DLDeviceType.ROCM),
     DriverInfo("hip", DLDeviceType.ROCM),
+    # The newer driver for the same devices.
+    DriverInfo("amdgpu", DLDeviceType.ROCM),
 ):
     register_driver_info(_driver)

@@ -59,7 +59,7 @@ class DriversTest(unittest.TestCase):
         for name in ("unknown", "local-task#0", "Vulkan", ""):
             with self.subTest(driver=name):
                 with self.assertRaisesRegex(
-                    ValueError, f"'{name}' is not registered.*local-task, local-sync"
+                    ValueError, f"'{name}' is not registered.*local-sync, local-task"
                 ):
                     drivers.get_driver_info(name)
 
@@ -79,13 +79,15 @@ class DriversTest(unittest.TestCase):
         self.assertIs(
             drivers.get_driver_info_for_device_type(OTHER_DEVICE_TYPE), driver
         )
-        with self.assertRaisesRegex(ValueError, "already registered.*device type 16"):
-            drivers.register_driver_info(DriverInfo("custom", DLDeviceType.CPU))
 
-    def testRegisterKeepsDefaultDriver(self):
-        drivers.register_driver_info(DriverInfo("custom", DLDeviceType.VULKAN))
+    def testRegisteredDriverIsTheDefault(self):
+        driver = DriverInfo("custom", DLDeviceType.VULKAN)
+        drivers.register_driver_info(driver)
+        self.assertIs(
+            drivers.get_driver_info_for_device_type(DLDeviceType.VULKAN), driver
+        )
         self.assertEqual(
-            drivers.get_driver_info_for_device_type(DLDeviceType.VULKAN).name, "vulkan"
+            drivers.get_driver_info("vulkan").device_type, DLDeviceType.VULKAN
         )
 
     def testRegisterDriverWithoutDLPack(self):
@@ -96,15 +98,10 @@ class DriversTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, "device type NONE"):
             drivers.get_driver_info_for_device_type(DLDeviceType.NONE)
 
-    def testRegisterAgain(self):
-        drivers.register_driver_info(DriverInfo("vulkan", DLDeviceType.VULKAN))
-        with self.assertRaisesRegex(
-            ValueError, "'vulkan' is already registered.*device type VULKAN"
-        ):
-            drivers.register_driver_info(DriverInfo("vulkan", DLDeviceType.CPU))
-        self.assertEqual(
-            drivers.get_driver_info("vulkan").device_type, DLDeviceType.VULKAN
-        )
+    def testRegisterAgainReplacesDriver(self):
+        driver = DriverInfo("vulkan", OTHER_DEVICE_TYPE)
+        drivers.register_driver_info(driver)
+        self.assertIs(drivers.get_driver_info("vulkan"), driver)
 
 
 if __name__ == "__main__":
