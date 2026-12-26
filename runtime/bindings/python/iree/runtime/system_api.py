@@ -48,9 +48,23 @@ TARGET_BACKEND_TO_DRIVER = {
 
 
 class Config:
-    """System configuration."""
+    """System configuration.
 
+    At most one of `driver_name`, `device` and `devices` can be specified.
+
+    Args:
+      driver_name: Comma-separated list of driver names. The first one with a
+        usable device is chosen.
+      device: Device to use.
+      devices: Devices to use for programs compiled for several devices.
+      device_lead_allocator: Index into `devices` of the lead device. It holds the
+        function arguments and makes the allocations that may be placed on
+        several devices, as with the flag of the same name of the native tools.
+    """
+
+    # The lead device.
     device: _binding.HalDevice
+    devices: Tuple[_binding.HalDevice, ...]
     vm_instance: _binding.VmInstance
     default_vm_modules: Tuple[_binding.VmModule, ...]
 
@@ -59,21 +73,32 @@ class Config:
         driver_name: Optional[str] = None,
         *,
         device: Optional[_binding.HalDevice] = None,
+        devices: Optional[Sequence[_binding.HalDevice]] = None,
+        device_lead_allocator: int = 0,
     ):
-        # Either use an explicit device or auto config based on driver names.
-        if device is not None and driver_name is not None:
+        if sum(arg is not None for arg in (driver_name, device, devices)) > 1:
             raise ValueError(
-                "Either 'device' or 'driver_name' can be specified (not both)"
+                "Only one of 'driver_name', 'device' and 'devices' can be specified"
             )
-        if device is not None:
-            self.device = device
+        if devices is not None:
+            self.devices = tuple(devices)
+        elif device is not None:
+            self.devices = (device,)
         else:
-            self.device = get_first_device(
-                driver_name.split(",") if driver_name is not None else None
+            self.devices = (
+                get_first_device(
+                    driver_name.split(",") if driver_name is not None else None
+                ),
             )
 
         self.vm_instance = _binding.VmInstance()
-        hal_module = _binding.create_hal_module(self.vm_instance, self.device)
+        # This raises if the devices or the index are invalid.
+        hal_module = _binding.create_hal_module(
+            self.vm_instance,
+            devices=self.devices,
+            device_lead_allocator=device_lead_allocator,
+        )
+        self.device = self.devices[device_lead_allocator]
         self.default_vm_modules = (hal_module,)
 
 
