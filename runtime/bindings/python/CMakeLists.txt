@@ -125,6 +125,13 @@ set_target_properties(
     LIBRARY_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/iree/_runtime_libs"
 )
 
+# The exported runtime symbols would otherwise resolve to those of another
+# runtime that is global in the process. macOS always uses its own.
+if(IREE_EXPERIMENTAL_RUNTIME_DYNAMIC_PLUGINS AND NOT APPLE)
+  target_link_options(iree_runtime_bindings_python_PyExtRt
+    PRIVATE "-Wl,-Bsymbolic")
+endif()
+
 iree_py_library(
   NAME
     runtime

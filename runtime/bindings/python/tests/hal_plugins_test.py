@@ -79,6 +79,26 @@ class HalPluginsTest(unittest.TestCase):
         """
         self.run_python(code, plugins=f"test_plugin={PLUGIN}")
 
+    def test_other_runtime(self):
+        # A copy of the runtime whose symbols are global in the process.
+        code = """
+            import ctypes
+            import importlib.util
+            import shutil
+            import tempfile
+            runtime = importlib.util.find_spec("iree._runtime_libs._runtime").origin
+            with tempfile.NamedTemporaryFile(suffix=".so") as other:
+                shutil.copyfile(runtime, other.name)
+                ctypes.CDLL(other.name, mode=ctypes.RTLD_GLOBAL)
+            try:
+                import iree.runtime
+            except ImportError as e:
+                print(e)
+        """
+        self.assertEqual(self.run_python(code), "")
+        output = self.run_python(code, plugins=f"test_plugin={PLUGIN}")
+        self.assertIn("another runtime owns global HAL or flag symbols", output)
+
     def test_error_on_every_import(self):
         code = """
             for _ in range(2):
