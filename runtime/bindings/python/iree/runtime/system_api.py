@@ -65,6 +65,7 @@ class Config:
     # The lead device.
     device: _binding.HalDevice
     devices: Tuple[_binding.HalDevice, ...]
+    device_lead_allocator: int
     vm_instance: _binding.VmInstance
     default_vm_modules: Tuple[_binding.VmModule, ...]
 
@@ -98,6 +99,7 @@ class Config:
             devices=self.devices,
             device_lead_allocator=device_lead_allocator,
         )
+        self.device_lead_allocator = device_lead_allocator
         self.device = self.devices[device_lead_allocator]
         self.default_vm_modules = (hal_module,)
 

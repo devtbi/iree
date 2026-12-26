@@ -94,6 +94,7 @@ class SystemApiTest(unittest.TestCase):
                     devices=devices, device_lead_allocator=lead
                 )
                 self.assertEqual(config.devices, tuple(devices))
+                self.assertEqual(config.device_lead_allocator, lead)
                 self.assertIs(config.device, devices[lead])
                 module = iree.runtime.VmModule.copy_buffer(config.vm_instance, binary)
                 select_allocator = iree.runtime.load_vm_module(
