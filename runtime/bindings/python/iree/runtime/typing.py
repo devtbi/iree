@@ -5,7 +5,7 @@
 # SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 """Type hints."""
 
-from typing import Callable, List, TYPE_CHECKING
+from typing import Any, Callable, List, Protocol, TYPE_CHECKING
 
 if TYPE_CHECKING:
     from . import HalBufferView
@@ -23,3 +23,11 @@ flow.tensor.trace "MyTensors" [
 ]
 ```
 """
+
+
+class SupportsDLPack(Protocol):
+    """An object that other libraries can import with DLPack."""
+
+    def __dlpack__(self, *, stream: Any = None) -> Any: ...
+
+    def __dlpack_device__(self) -> tuple[int, int]: ...

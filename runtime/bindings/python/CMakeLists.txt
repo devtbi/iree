@@ -134,6 +134,7 @@ iree_py_library(
     "iree/runtime/_binding.pyi"
     "iree/runtime/array_interop.py"
     "iree/runtime/benchmark.py"
+    "iree/runtime/device_tensor.py"
     "iree/runtime/devices.py"
     "iree/runtime/drivers.py"
     "iree/runtime/dtypes.py"
@@ -323,6 +324,13 @@ iree_py_test(
     array_interop_test
   SRCS
     "tests/array_interop_test.py"
+)
+
+iree_py_test(
+  NAME
+    device_tensor_test
+  SRCS
+    "tests/device_tensor_test.py"
 )
 
 iree_py_test(

@@ -74,6 +74,7 @@ from .typing import HalModuleBufferViewTraceCallback
 
 from .array_interop import *
 from .benchmark import *
+from .device_tensor import *
 from .system_api import *
 from .system_setup import (
     get_device,

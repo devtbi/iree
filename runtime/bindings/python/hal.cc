@@ -15,9 +15,11 @@
 #include <iterator>
 #include <limits>
 #include <memory>
+#include <mutex>
 #include <optional>
 #include <stdexcept>
 #include <utility>
+#include <vector>
 
 #include "./local_dlpack.h"
 #include "./numpy_interop.h"
@@ -680,6 +682,67 @@ void HalDevice::QueueCopy(HalBuffer& source_buffer, HalBuffer& target_buffer,
       "Copying buffer on queue");
 }
 
+namespace {
+
+// Releases devices on the main Python thread.
+//
+// The last release destroys a device, which waits until the device is idle. A
+// DLPack tensor can be deleted by a worker of its device, where that would wait
+// forever.
+class DeviceReleaseQueue {
+ public:
+  // Takes over a reference to |device|. Can be called on any thread, with or
+  // without the GIL.
+  static void Push(iree_hal_device_t* device) {
+    DeviceReleaseQueue& queue = Get();
+    bool schedule;
+    {
+      std::lock_guard<std::mutex> lock(queue.mutex_);
+      queue.devices_.push_back(device);
+      schedule = !queue.is_scheduled_;
+      queue.is_scheduled_ = true;
+    }
+    // Python only queues a few calls, so one call releases all devices. If even
+    // that one does not fit, the next tensor tries again. When Python exits,
+    // the devices stay alive until the process ends, because this thread can
+    // still be a worker.
+    if (schedule &&
+        (!Py_IsInitialized() || Py_AddPendingCall(ReleaseAll, nullptr) != 0)) {
+      std::lock_guard<std::mutex> lock(queue.mutex_);
+      queue.is_scheduled_ = false;
+    }
+  }
+
+ private:
+  static DeviceReleaseQueue& Get() {
+    // Never destroyed, because workers can outlive static destructors.
+    static auto* queue = new DeviceReleaseQueue();
+    return *queue;
+  }
+
+  static int ReleaseAll(void*) {
+    std::vector<iree_hal_device_t*> devices;
+    {
+      DeviceReleaseQueue& queue = Get();
+      std::lock_guard<std::mutex> lock(queue.mutex_);
+      devices.swap(queue.devices_);
+      queue.is_scheduled_ = false;
+    }
+    // Workers can need the GIL to become idle.
+    py::gil_scoped_release release;
+    for (iree_hal_device_t* device : devices) {
+      iree_hal_device_release(device);
+    }
+    return 0;
+  }
+
+  std::mutex mutex_;
+  std::vector<iree_hal_device_t*> devices_;
+  bool is_scheduled_ = false;
+};
+
+}  // namespace
+
 py::object HalDevice::CreateDLPackCapsule(HalBufferView& buffer_view,
                                           int device_type_code, int device_id) {
   iree_hal_memory_access_t access = iree_hal_buffer_allowed_access(
@@ -692,14 +755,17 @@ py::object HalDevice::CreateDLPackCapsule(HalBufferView& buffer_view,
   const size_t kStaticDimLimit = 6;
   struct ExtDLManagedTensor : public DLManagedTensor {
     ~ExtDLManagedTensor() {
-      if (retained_buffer) {
-        iree_hal_buffer_release(retained_buffer);
+      // Buffers do not retain their device.
+      iree_hal_buffer_release(retained_buffer);
+      if (retained_device) {
+        DeviceReleaseQueue::Push(retained_device);
       }
       if (dl_tensor.ndim > kStaticDimLimit) {
         delete[] dim_storage.dynamic_shape;
       }
     }
     iree_hal_buffer_t* retained_buffer = nullptr;
+    iree_hal_device_t* retained_device = nullptr;
     union {
       int64_t static_shape[kStaticDimLimit];
       int64_t* dynamic_shape;
@@ -812,9 +878,11 @@ py::object HalDevice::CreateDLPackCapsule(HalBufferView& buffer_view,
     throw py::python_error();
   }
 
-  // Retain the backing buffer view bound to the capsule lifetime.
+  // Retain the backing buffer and its device for the capsule lifetime.
   tensor->retained_buffer = buffer;
   iree_hal_buffer_retain(buffer);
+  tensor->retained_device = raw_ptr();
+  iree_hal_device_retain(raw_ptr());
   tensor.release();
   return py::steal<py::object>(capsule);
 }
@@ -1666,7 +1734,8 @@ void SetupHalBindings(nanobind::module_ m) {
            py::arg("capsule"), py::kw_only(),
            py::arg("memory_type") = IREE_HAL_MEMORY_TYPE_DEVICE_LOCAL,
            py::arg("memory_access") =
-               IREE_HAL_MEMORY_ACCESS_READ | IREE_HAL_MEMORY_ACCESS_WRITE)
+               IREE_HAL_MEMORY_ACCESS_READ | IREE_HAL_MEMORY_ACCESS_WRITE,
+           py::keep_alive<0, 1>())
       .def("__repr__", [](HalDevice& self) {
         auto id_sv = iree_hal_device_id(self.raw_ptr());
         return std::string(id_sv.data, id_sv.size);
@@ -1865,7 +1934,8 @@ void SetupHalBindings(nanobind::module_ m) {
         new (new_self) HalBufferView();
         *new_self = HalBufferView::StealFromRawPtr(out_bv);
       },
-      py::arg("buffer"), py::arg("shape"), py::arg("element_type"));
+      py::arg("buffer"), py::arg("shape"), py::arg("element_type"),
+      py::keep_alive<1, 2>());
   hal_buffer_view
       .def("map", HalMappedMemory::CreateFromBufferView, py::keep_alive<0, 1>())
       .def("get_buffer", HalBuffer::CreateFromBufferView,

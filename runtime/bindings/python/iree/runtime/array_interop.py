@@ -285,8 +285,8 @@ def asdevicearray(
     dtype=None,
     *,
     implicit_host_transfer: bool = False,
-    memory_type=MemoryType.DEVICE_LOCAL,
-    allowed_usage=BufferUsage.DEFAULT,
+    memory_type: MemoryType | int = MemoryType.DEVICE_LOCAL,
+    allowed_usage: BufferUsage | int = BufferUsage.DEFAULT,
     element_type: Optional[HalElementType] = None,
 ) -> DeviceArray:
     """Helper to create a DeviceArray from an arbitrary array like.
