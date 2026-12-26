@@ -335,6 +335,59 @@ class ImportTest(DeviceTensorTest):
 
 
 class ExportTest(DeviceTensorTest):
+    def testDriverAndDLPackDevice(self):
+        for device in get_devices():
+            with self.subTest(driver=device.driver_name):
+                tensor = DeviceTensor.from_numpy(np.arange(3), device)
+                self.assertEqual(tensor.driver.name, device.driver_name)
+                self.assertEqual(tensor.dlpack_device, tensor.__dlpack_device__())
+                self.assertEqual(tensor.dlpack_device[0], tensor.driver.device_type)
+
+    def testDLPackDeviceUnsupported(self):
+        tensor = DeviceTensor.from_numpy(np.arange(3), self.device)
+        with mock.patch.dict(
+            drivers._DRIVERS,
+            {"local-task": DriverInfo("local-task", DLDeviceType.NONE)},
+        ):
+            with self.assertRaisesRegex(ValueError, "no DLPack support"):
+                tensor.dlpack_device
+
+    def testMap(self):
+        usage = BufferUsage.DEFAULT | BufferUsage.MAPPING
+        for device in get_devices():
+            with self.subTest(driver=device.driver_name):
+                tensor = DeviceTensor.from_numpy(
+                    np.arange(3), device, HOST_VISIBLE, usage
+                )
+                self.assertTrue(tensor.is_mappable())
+                mapped = tensor.map().asarray(tensor.shape, tensor.dtype)
+                self.assertArray(mapped, np.arange(3))
+                host = tensor.to_host().asarray(tensor.shape, tensor.dtype)
+                self.assertTrue(np.shares_memory(host, mapped))
+
+    def testMapUnmappableTensor(self):
+        # The memory of CPU devices is always mappable.
+        tensor = DeviceTensor.from_numpy(np.arange(3), self.device)
+        with mock.patch.object(DeviceTensor, "is_mappable", return_value=False):
+            with self.assertRaisesRegex(ValueError, "without a copy"):
+                tensor.map()
+            host = tensor.to_host().asarray(tensor.shape, tensor.dtype)
+        self.assertArray(host, np.arange(3))
+        self.assertFalse(np.shares_memory(host, tensor.numpy()))
+
+    def testToHostWithoutNumpyType(self):
+        # NumPy has no 4-bit integers, but their bytes are accessible.
+        data = np.arange(12, dtype=np.uint8)
+        for device in get_devices():
+            with self.subTest(driver=device.driver_name):
+                buffer = DeviceTensor.from_numpy(data, device).buffer_view.get_buffer()
+                tensor = DeviceTensor(
+                    HalBufferView(buffer, [4, 6], HalElementType.INT_4), device
+                )
+                with self.assertRaises(ValueError):
+                    tensor.numpy()
+                self.assertArray(tensor.to_host().asarray([12], data.dtype), data)
+
     def testArrayWithDtype(self):
         for device in get_devices():
             with self.subTest(driver=device.driver_name):
@@ -356,13 +409,13 @@ class ExportTest(DeviceTensorTest):
         tensor = DeviceTensor.from_numpy(np.arange(3), self.device)
         with self.assertRaises(ValueError):
             np.asarray(tensor, dtype=np.float32, copy=False)
-        with mock.patch.object(DeviceTensor, "_is_mappable", return_value=False):
+        with mock.patch.object(DeviceTensor, "is_mappable", return_value=False):
             with self.assertRaisesRegex(ValueError, "without a copy"):
                 np.asarray(tensor, copy=False)
 
     def testUnmappableTensorIsStaged(self):
         tensor = DeviceTensor.from_numpy(np.arange(3), self.device)
-        with mock.patch.object(DeviceTensor, "_is_mappable", return_value=False):
+        with mock.patch.object(DeviceTensor, "is_mappable", return_value=False):
             for copy in (None, True):
                 with self.subTest(copy=copy):
                     actual = tensor.__array__(copy=copy)
@@ -464,7 +517,7 @@ class CopyTest(DeviceTensorTest):
         for device in get_devices():
             with self.subTest(driver=device.driver_name):
                 source = DeviceTensor.from_numpy(np.arange(3), device)
-                with mock.patch.object(DeviceTensor, "_map") as map_on_host:
+                with mock.patch.object(DeviceTensor, "to_host") as map_on_host:
                     copy = source.copy()
                 map_on_host.assert_not_called()
                 self.assertArray(copy.numpy(), np.arange(3))

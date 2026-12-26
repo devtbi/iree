@@ -5,7 +5,7 @@
 # SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 """Tensors on HAL devices that are exchanged with other libraries."""
 
-from collections.abc import Callable, Sequence
+from collections.abc import Callable
 import dataclasses
 import logging
 from typing import Any, cast
@@ -19,12 +19,13 @@ from ._binding import (
     HalBufferView,
     HalDevice,
     HalElementType,
+    MappedMemory,
     MemoryAccess,
     MemoryType,
 )
 from .array_interop import DeviceArray, asdevicearray
 from .devices import device_cache, get_dlpack_device
-from .drivers import DLDeviceType, device_type_name, get_driver_info
+from .drivers import DLDeviceType, DriverInfo, device_type_name, get_driver_info
 from .typing import SupportsDLPack
 
 __all__ = ["DeviceTensor"]
@@ -133,18 +134,59 @@ class DeviceTensor:
         """The NumPy data type. Raises ValueError if NumPy has no matching type."""
         return HalElementType.map_to_dtype(self.buffer_view.element_type)
 
+    @property
+    def driver(self) -> DriverInfo:
+        """The driver of the device. Raises ValueError if it is not registered."""
+        return get_driver_info(self.device.driver_name)
+
+    @property
+    def dlpack_device(self) -> tuple[int, int]:
+        """The DLPack device type and ordinal of the device.
+
+        Raises ValueError if the device cannot be identified with DLPack, see
+        `iree.runtime.devices.get_dlpack_device`.
+        """
+        return get_dlpack_device(self.device)
+
+    def is_mappable(self) -> bool:
+        """Returns whether the host can access the memory of the tensor."""
+        return DeviceArray(self.device, self.buffer_view)._is_mappable()
+
+    def map(self) -> MappedMemory:
+        """Maps the memory of the tensor.
+
+        Raises:
+            ValueError: If the host cannot access the memory.
+        """
+        if not self.is_mappable():
+            raise ValueError("The host cannot access the tensor without a copy")
+        return self.buffer_view.map()
+
+    def to_host(self) -> MappedMemory:
+        """Maps the memory of the tensor, or of a copy if the host cannot access it.
+
+        Unlike `numpy`, this also works for element types that NumPy lacks.
+        """
+        tensor = self
+        if not self.is_mappable():
+            tensor = self._copy_on_device(
+                MemoryType.HOST_LOCAL | MemoryType.DEVICE_VISIBLE,
+                BufferUsage.MAPPING_SCOPED,
+            )
+        return tensor.buffer_view.map()
+
     def numpy(self) -> np.ndarray:
         """Returns the contents as a NumPy array.
 
         The array shares the memory of the tensor if the host can access it, and is
         a copy otherwise.
         """
-        return self._map(self.dtype)
+        return self.to_host().asarray(self.shape, self.dtype)
 
     def __array__(
         self, dtype: np.dtype | None = None, copy: bool | None = None
     ) -> np.ndarray:
-        if not self._is_mappable():
+        if not self.is_mappable():
             if copy is False:
                 raise ValueError("The host cannot access the tensor without a copy")
             copy = None  # numpy() already makes one.
@@ -157,7 +199,7 @@ class DeviceTensor:
             BufferError: If the device cannot be identified with DLPack.
         """
         try:
-            return get_dlpack_device(self.device)
+            return self.dlpack_device
         except ValueError as e:
             raise BufferError(str(e)) from e
 
@@ -213,24 +255,11 @@ class DeviceTensor:
             self._map_bytes(), device, memory_type, allowed_usage
         )
 
-    def _is_mappable(self) -> bool:
-        return DeviceArray(self.device, self.buffer_view)._is_mappable()
-
-    def _map(self, dtype: np.dtype, shape: Sequence[int] | None = None) -> np.ndarray:
-        """Maps the tensor, or a copy if the host cannot access it."""
-        tensor = self
-        if not self._is_mappable():
-            tensor = self._copy_on_device(
-                MemoryType.HOST_LOCAL | MemoryType.DEVICE_VISIBLE,
-                BufferUsage.MAPPING_SCOPED,
-            )
-        return tensor.buffer_view.map().asarray(
-            self.shape if shape is None else shape, dtype
-        )
-
     def _map_bytes(self) -> np.ndarray:
-        """Like `numpy`, but also for element types that NumPy lacks."""
-        return self._map(np.dtype(np.uint8), [self.buffer_view.byte_length])
+        """Like `numpy`, but returns the bytes, for any element type."""
+        return self.to_host().asarray(
+            [self.buffer_view.byte_length], np.dtype(np.uint8)
+        )
 
     def _copy_on_device(
         self, memory_type: MemoryType | int, allowed_usage: BufferUsage | int
