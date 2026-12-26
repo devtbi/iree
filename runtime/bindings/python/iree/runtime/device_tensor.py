@@ -24,7 +24,7 @@ from ._binding import (
     MemoryType,
 )
 from .array_interop import DeviceArray, asdevicearray
-from .devices import device_cache, get_dlpack_device
+from .devices import DLPackDevice, device_cache
 from .drivers import DLDeviceType, DriverInfo, device_type_name, get_driver_info
 from .typing import SupportsDLPack
 
@@ -83,7 +83,7 @@ class DeviceTensor:
                 return tensor
             source_type = _get_device_type(tensor.device)
         elif hasattr(tensor, "__dlpack_device__"):
-            source_type, _ = tensor.__dlpack_device__()
+            source_type = DLPackDevice.from_dltensor(tensor).device_type
             if source_type != DLDeviceType.CPU:
                 # Whether devices can share memory depends on more than their
                 # DLPack type and ordinal.
@@ -105,7 +105,7 @@ class DeviceTensor:
         if isinstance(tensor, np.ndarray):
             return cls.from_numpy(tensor, device, memory_type)
         if not isinstance(tensor, DeviceTensor):
-            host_device = device_cache.get_for_dlpack(DLDeviceType.CPU, 0)
+            host_device = device_cache.get_for_dlpack(DLPackDevice(DLDeviceType.CPU, 0))
             tensor = _get_importer(tensor)(
                 tensor, host_device, MemoryType.DEVICE_LOCAL, memory_access
             )
@@ -140,14 +140,9 @@ class DeviceTensor:
         return get_driver_info(self.device.driver_name)
 
     @property
-    def dlpack_device(self) -> tuple[int, int]:
-        """The DLPack device type and ordinal of the device.
-
-        The type is `DLDeviceType.NONE` if the driver has no DLPack support. Raises
-        ValueError if the device has no ordinal, see
-        `iree.runtime.devices.get_dlpack_device`.
-        """
-        return get_dlpack_device(self.device)
+    def dlpack_device(self) -> DLPackDevice:
+        """The DLPack device, see `DLPackDevice.from_hal_device`."""
+        return DLPackDevice.from_hal_device(self.device)
 
     def is_mappable(self) -> bool:
         """Returns whether the host can access the memory of the tensor."""
@@ -200,12 +195,12 @@ class DeviceTensor:
             BufferError: If the device cannot be identified with DLPack.
         """
         try:
-            device_type, ordinal = self.dlpack_device
+            dlpack_device = self.dlpack_device
         except ValueError as e:
             raise BufferError(str(e)) from e
-        if device_type == DLDeviceType.NONE:
+        if dlpack_device.device_type == DLDeviceType.NONE:
             raise BufferError(f"Driver '{self.driver.name}' has no DLPack support")
-        return device_type, ordinal
+        return dlpack_device.to_tuple()
 
     def __dlpack__(
         self,

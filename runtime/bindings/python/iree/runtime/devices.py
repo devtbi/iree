@@ -5,6 +5,7 @@
 # SPDX-License-Identifier: Apache-2.0 WITH LLVM-exception
 """Mapping between HAL devices and DLPack devices."""
 
+import dataclasses
 import operator
 import threading
 
@@ -13,37 +14,84 @@ from ._binding import HalDevice
 from .drivers import (
     DLDeviceType,
     DriverInfo,
+    device_type_name,
     get_driver_info,
     get_driver_info_for_device_type,
 )
+from .typing import SupportsDLPack
 
 __all__ = [
+    "DLPackDevice",
     "DeviceCache",
     "device_cache",
-    "get_dlpack_device",
 ]
 
 
-def get_dlpack_device(device: HalDevice) -> tuple[int, int]:
-    """Returns the DLPack device type and ordinal of a device.
+@dataclasses.dataclass(frozen=True, repr=False)
+class DLPackDevice:
+    """A device as DLPack identifies it.
 
-    For drivers without DLPack support, this is `(DLDeviceType.NONE, 0)`.
+    Tensors on equal devices cannot always share memory, for example if they were
+    created by different drivers.
 
-    Raises:
-        ValueError: If the driver is not registered, or if the device has no
-            ordinal, for example because it spans multiple GPUs.
+    Args:
+        device_type: A `DLDeviceType`, or an int for other types in `dlpack.h`.
+        device_idx: Number of the device, as in the URI `vulkan://1`.
     """
-    driver = get_driver_info(device.driver_name)
-    if driver.device_type == DLDeviceType.NONE:
-        return driver.device_type, 0
-    try:
-        ordinal = device.query_i64("hal.device.dlpack", "device_ordinal")
-    except ValueError as e:
-        raise ValueError(
-            f"Device of driver '{driver.name}' has no DLPack ordinal. It spans "
-            "multiple GPUs, or the driver does not report the ordinal"
-        ) from e
-    return driver.device_type, ordinal
+
+    device_type: DLDeviceType | int
+    device_idx: int
+
+    def __post_init__(self):
+        # Other libraries pass the type as an int.
+        try:
+            object.__setattr__(self, "device_type", DLDeviceType(self.device_type))
+        except ValueError:
+            pass
+
+    @classmethod
+    def from_tuple(cls, device: tuple[int, int]) -> "DLPackDevice":
+        return cls(*device)
+
+    @classmethod
+    def from_dltensor(cls, tensor: SupportsDLPack) -> "DLPackDevice":
+        """Returns the device of a tensor of any library that supports DLPack."""
+        return cls.from_tuple(tensor.__dlpack_device__())
+
+    @classmethod
+    def from_hal_device(cls, device: HalDevice) -> "DLPackDevice":
+        """Returns the DLPack device for a HAL device.
+
+        For drivers without DLPack support, the type is `DLDeviceType.NONE`.
+
+        Raises:
+            ValueError: If the driver is not registered, or if the device has no
+                ordinal, for example because it spans multiple GPUs.
+        """
+        driver = get_driver_info(device.driver_name)
+        if driver.device_type == DLDeviceType.NONE:
+            return cls(DLDeviceType.NONE, 0)
+        try:
+            ordinal = device.query_i64("hal.device.dlpack", "device_ordinal")
+        except ValueError as e:
+            raise ValueError(
+                f"Device of driver '{driver.name}' has no DLPack ordinal. It spans "
+                "multiple GPUs, or the driver does not report the ordinal"
+            ) from e
+        return cls(driver.device_type, ordinal)
+
+    def to_tuple(self) -> tuple[int, int]:
+        """Returns the tuple for `__dlpack_device__`."""
+        return self.device_type, self.device_idx
+
+    def is_same(self, other: "DLPackDevice") -> bool:
+        return self == other
+
+    def __repr__(self) -> str:
+        return (
+            f"DLPackDevice(device_type={device_type_name(self.device_type)}, "
+            f"device_idx={self.device_idx})"
+        )
 
 
 class DeviceCache:
@@ -77,14 +125,15 @@ class DeviceCache:
                 return self._get_default(driver)
             return self._get_by_ordinal(driver, operator.index(ordinal))
 
-    def get_for_dlpack(self, device_type: int, ordinal: int) -> HalDevice:
+    def get_for_dlpack(self, device: DLPackDevice) -> HalDevice:
         """Returns the device for a DLPack device.
 
         Raises:
             ValueError: If no driver has this device type, or if the device does
                 not exist.
         """
-        return self.get(get_driver_info_for_device_type(device_type).name, ordinal)
+        driver = get_driver_info_for_device_type(device.device_type)
+        return self.get(driver.name, device.device_idx)
 
     def clear(self) -> None:
         """Removes all devices from the cache.
@@ -102,7 +151,7 @@ class DeviceCache:
             device = self._create(driver)
             if driver.device_type != DLDeviceType.NONE:
                 try:
-                    _, ordinal = get_dlpack_device(device)
+                    ordinal = DLPackDevice.from_hal_device(device).device_idx
                 except ValueError:
                     pass  # Only available as the default device.
                 else:
@@ -126,7 +175,7 @@ class DeviceCache:
                 device = self._get_default(driver)
             else:
                 device = self._create(driver, f"{driver.name}://{ordinal}")
-            _, actual_ordinal = get_dlpack_device(device)
+            actual_ordinal = DLPackDevice.from_hal_device(device).device_idx
             if actual_ordinal != ordinal:
                 raise ValueError(
                     f"Driver '{driver.name}' has no device {ordinal}, it selected "

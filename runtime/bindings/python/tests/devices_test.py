@@ -10,9 +10,11 @@ import time
 import unittest
 from unittest import mock
 
+import numpy as np
+
 import iree.runtime
 from iree.runtime import drivers, system_setup
-from iree.runtime.devices import DeviceCache, device_cache, get_dlpack_device
+from iree.runtime.devices import DLPackDevice, DeviceCache, device_cache
 from iree.runtime.drivers import DLDeviceType, DriverInfo
 
 
@@ -50,6 +52,40 @@ class FakeDriver:
         if ordinal not in (3, 7):
             raise ValueError("NOT_FOUND")
         return FakeDevice(self.name, ordinal)
+
+
+class DLPackDeviceTest(unittest.TestCase):
+    def testFromTuple(self):
+        device = DLPackDevice.from_tuple((7, 1))
+        self.assertIs(device.device_type, DLDeviceType.VULKAN)
+        self.assertEqual(device.device_idx, 1)
+        self.assertEqual(device.to_tuple(), (7, 1))
+        self.assertEqual(repr(device), "DLPackDevice(device_type=VULKAN, device_idx=1)")
+
+    def testDeviceTypeOutsideOfEnum(self):
+        device = DLPackDevice(16, 0)
+        self.assertEqual(device.to_tuple(), (16, 0))
+        self.assertEqual(repr(device), "DLPackDevice(device_type=16, device_idx=0)")
+
+    def testFromDLTensor(self):
+        self.assertEqual(
+            DLPackDevice.from_dltensor(np.zeros(1)), DLPackDevice(DLDeviceType.CPU, 0)
+        )
+
+    def testEquality(self):
+        device = DLPackDevice(DLDeviceType.CUDA, 1)
+        same = DLPackDevice(2, 1)
+        self.assertEqual(device, same)
+        self.assertTrue(device.is_same(same))
+        self.assertEqual(hash(device), hash(same))
+        for other in (
+            DLPackDevice(DLDeviceType.CUDA, 0),
+            DLPackDevice(DLDeviceType.ROCM, 1),
+        ):
+            self.assertNotEqual(device, other)
+            self.assertFalse(device.is_same(other))
+        # It is not just a tuple.
+        self.assertNotEqual(device, (2, 1))
 
 
 class FakeDeviceTest(unittest.TestCase):
@@ -95,18 +131,20 @@ class FakeDeviceTest(unittest.TestCase):
             (DLDeviceType.ROCM, "amdgpu"),
         ):
             with self.subTest(driver=name):
-                device = self.cache.get_for_dlpack(int(device_type), 3)
+                device = self.cache.get_for_dlpack(DLPackDevice(int(device_type), 3))
                 self.assertIs(device, self.cache.get(name, 3))
-                self.assertEqual(get_dlpack_device(device), (device_type, 3))
+                self.assertEqual(
+                    DLPackDevice.from_hal_device(device), DLPackDevice(device_type, 3)
+                )
         self.assertEqual(self.hal_drivers["hip"].created, [])
 
     def testGetForDLPackDeviceTypeOutsideOfEnum(self):
         with self.assertRaisesRegex(ValueError, "device type 16"):
-            self.cache.get_for_dlpack(16, 3)
+            self.cache.get_for_dlpack(DLPackDevice(16, 3))
         drivers.register_driver_info(DriverInfo("custom", 16))
         self.hal_drivers["custom"] = FakeDriver("custom")
-        device = self.cache.get_for_dlpack(16, 3)
-        self.assertEqual(get_dlpack_device(device), (16, 3))
+        device = self.cache.get_for_dlpack(DLPackDevice(16, 3))
+        self.assertEqual(DLPackDevice.from_hal_device(device), DLPackDevice(16, 3))
 
     def testDefaultDeviceWithoutOrdinal(self):
         # For example a device that spans multiple GPUs.
@@ -114,7 +152,7 @@ class FakeDeviceTest(unittest.TestCase):
         device = self.cache.get("amdgpu")
         self.assertIs(self.cache.get("amdgpu"), device)
         with self.assertRaisesRegex(ValueError, "'amdgpu' has no DLPack ordinal"):
-            get_dlpack_device(device)
+            DLPackDevice.from_hal_device(device)
         self.assertIsNot(self.cache.get("amdgpu", 3), device)
 
     def testDriverWithoutDLPack(self):
@@ -122,7 +160,9 @@ class FakeDeviceTest(unittest.TestCase):
         self.hal_drivers["custom"] = FakeDriver("custom")
         device = self.cache.get("custom")
         self.assertIs(self.cache.get("custom"), device)
-        self.assertEqual(get_dlpack_device(device), (DLDeviceType.NONE, 0))
+        self.assertEqual(
+            DLPackDevice.from_hal_device(device), DLPackDevice(DLDeviceType.NONE, 0)
+        )
         # The 0 is not an ordinal.
         for ordinal in (0, 3):
             with self.subTest(ordinal=ordinal):
@@ -186,12 +226,16 @@ class DeviceTest(unittest.TestCase):
             with self.subTest(driver=name):
                 device = cache.get(name)
                 self.assertEqual(device.driver_name, name)
-                self.assertEqual(get_dlpack_device(device), (DLDeviceType.CPU, 0))
+                self.assertEqual(
+                    DLPackDevice.from_hal_device(device),
+                    DLPackDevice(DLDeviceType.CPU, 0),
+                )
                 self.assertIs(cache.get(name, 0), device)
                 with self.assertRaisesRegex(ValueError, "no device 1"):
                     cache.get(name, 1)
         self.assertIs(
-            cache.get_for_dlpack(DLDeviceType.CPU, 0), cache.get("local-task")
+            cache.get_for_dlpack(DLPackDevice(DLDeviceType.CPU, 0)),
+            cache.get("local-task"),
         )
 
     def testVulkanDevice(self):
@@ -200,10 +244,10 @@ class DeviceTest(unittest.TestCase):
             device = cache.get("vulkan")
         except Exception as e:
             self.skipTest(f"Vulkan device unavailable: {e}")
-        device_type, ordinal = get_dlpack_device(device)
-        self.assertEqual(device_type, DLDeviceType.VULKAN)
-        self.assertIs(cache.get("vulkan", ordinal), device)
-        self.assertIs(cache.get_for_dlpack(device_type, ordinal), device)
+        dlpack_device = DLPackDevice.from_hal_device(device)
+        self.assertEqual(dlpack_device.device_type, DLDeviceType.VULKAN)
+        self.assertIs(cache.get("vulkan", dlpack_device.device_idx), device)
+        self.assertIs(cache.get_for_dlpack(dlpack_device), device)
         with self.assertRaises(ValueError):
             cache.get("vulkan", 1000)
 

@@ -28,7 +28,7 @@ from iree.runtime import (
     drivers,
     flags,
 )
-from iree.runtime.devices import DeviceCache, device_cache
+from iree.runtime.devices import DLPackDevice, DeviceCache, device_cache
 from iree.runtime.drivers import DLDeviceType, DriverInfo
 
 CPU_DRIVERS = ("local-task", "local-sync")
@@ -340,8 +340,15 @@ class ExportTest(DeviceTensorTest):
             with self.subTest(driver=device.driver_name):
                 tensor = DeviceTensor.from_numpy(np.arange(3), device)
                 self.assertEqual(tensor.driver.name, device.driver_name)
-                self.assertEqual(tensor.dlpack_device, tensor.__dlpack_device__())
-                self.assertEqual(tensor.dlpack_device[0], tensor.driver.device_type)
+                self.assertEqual(
+                    tensor.dlpack_device, DLPackDevice.from_hal_device(device)
+                )
+                self.assertEqual(
+                    tensor.dlpack_device.to_tuple(), tensor.__dlpack_device__()
+                )
+                self.assertEqual(
+                    tensor.dlpack_device.device_type, tensor.driver.device_type
+                )
 
     def testDriverWithoutDLPack(self):
         tensor = DeviceTensor.from_numpy(np.arange(3), self.device)
@@ -349,7 +356,7 @@ class ExportTest(DeviceTensorTest):
             drivers._DRIVERS,
             {"local-task": DriverInfo("local-task", DLDeviceType.NONE)},
         ):
-            self.assertEqual(tensor.dlpack_device, (DLDeviceType.NONE, 0))
+            self.assertEqual(tensor.dlpack_device, DLPackDevice(DLDeviceType.NONE, 0))
             for export in (tensor.__dlpack_device__, tensor.__dlpack__):
                 with self.assertRaisesRegex(BufferError, "no DLPack support"):
                     export()
