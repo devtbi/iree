@@ -68,6 +68,8 @@ def from_any(
         memory_access: Access to memory that is shared with the source.
 
     Raises:
+        BufferError: If the tensor cannot be exported with DLPack. This includes a
+            tensor that is already on the device, if its driver cannot export it.
         ValueError: If the tensor cannot be imported, or if it needs a transfer
             that is not allowed.
     """
@@ -120,12 +122,6 @@ def _from_any_trust_device(
     memory_access: MemoryAccess | int,
 ) -> DeviceTensor:
     """Imports a tensor on a device that can access its memory."""
-    if (
-        isinstance(tensor, DeviceTensor)
-        and tensor.device is device
-        and not tensor.driver.is_cpu()
-    ):
-        return tensor  # Not all of these drivers support DLPack.
     for tensor_type, importer in _IMPORTERS.items():
         if isinstance(tensor, tensor_type):
             return importer(tensor, device, memory_type, memory_access)

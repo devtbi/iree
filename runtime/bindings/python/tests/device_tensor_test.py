@@ -292,10 +292,15 @@ class ImportTest(DeviceTensorTest):
                         actual.flags.writeable, writeable or misalignment != 0
                     )
 
-    def testTensorOnTheDeviceIsShared(self):
+    def testTensorOnTheDevice(self):
         for device in get_devices():
             with self.subTest(driver=device.driver_name):
                 tensor = from_numpy(np.arange(3), device, HOST_VISIBLE)
+                if not tensor.driver.is_cpu():
+                    # The driver cannot export its memory.
+                    with self.assertRaisesRegex(BufferError, "Cannot export"):
+                        from_any(tensor, device, implicit_transfer=True)
+                    continue
                 shared = from_any(tensor, device)
                 self.assertIs(shared.device, device)
                 self.assertArray(shared.numpy(), np.arange(3))
