@@ -22,9 +22,23 @@ _T = TypeVar("_T")
 def create_hal_module(
     instance: VmInstance,
     device: Optional[HalDevice] = None,
-    devices: Optional[List[HalDevice]] = None,
+    devices: Optional[Sequence[HalDevice]] = None,
     debug_sink: Optional[HalModuleDebugSink] = None,
-) -> VmModule: ...
+    device_lead_allocator: Optional[int] = None,
+) -> VmModule:
+    """Creates the HAL module for one or more devices.
+
+    Args:
+      instance: VM instance to create the module in.
+      device: Device to use. Exclusive with `devices`.
+      devices: Devices to use, in the order in which the program sees them.
+      debug_sink: Sink for debug events. Prints to stderr by default.
+      device_lead_allocator: Index into `devices` of the device that makes the
+        allocations that may be placed on several devices, if it is one of
+        them. By default, the first device that the program lists makes them.
+    """
+    ...
+
 def create_io_parameters_module(
     instance: VmInstance, *providers: ParameterProvider
 ) -> VmModule: ...

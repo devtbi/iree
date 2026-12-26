@@ -17,7 +17,9 @@
 #include <memory>
 #include <optional>
 #include <stdexcept>
+#include <string>
 #include <utility>
+#include <vector>
 
 #include "./local_dlpack.h"
 #include "./numpy_interop.h"
@@ -1276,10 +1278,28 @@ HalDevice HalDriver::CreateDeviceByURI(
 // HAL module
 //------------------------------------------------------------------------------
 
-VmModule CreateHalModule(
-    VmInstance* instance, std::optional<HalDevice*> device,
-    std::optional<py::list> devices,
-    std::optional<py::ref<HalModuleDebugSink>> debug_sink) {
+// Selects the lead device, passed as |user_data|, if it is one of |devices| and
+// the first one otherwise. Matches --device_lead_allocator of the native tools.
+static iree_status_t SelectLeadDeviceAllocator(
+    void* user_data, iree_host_size_t device_count,
+    const iree_hal_device_queue_affinity_pair_t* devices,
+    iree_hal_memory_type_t memory_types, iree_hal_buffer_usage_t buffer_usage,
+    iree_hal_module_device_allocator_select_flags_t flags,
+    iree_host_size_t* out_selection) {
+  *out_selection = 0;
+  for (iree_host_size_t i = 0; i < device_count; ++i) {
+    if (devices[i].device == user_data) {
+      *out_selection = i;
+      break;
+    }
+  }
+  return iree_ok_status();
+}
+
+VmModule CreateHalModule(VmInstance* instance, std::optional<HalDevice*> device,
+                         std::optional<std::vector<HalDevice>> devices,
+                         std::optional<py::ref<HalModuleDebugSink>> debug_sink,
+                         std::optional<int> device_lead_allocator) {
   if (device && devices) {
     throw RaiseValueError(
         "\"device\" and \"devices\" are mutually exclusive arguments.");
@@ -1287,13 +1307,21 @@ VmModule CreateHalModule(
   if (!device && !devices) {
     throw RaiseValueError("one of \"device\" or \"devices\" is required.");
   }
+  const size_t device_count = devices ? devices->size() : 1;
+  if (device_lead_allocator &&
+      (*device_lead_allocator < 0 ||
+       static_cast<size_t>(*device_lead_allocator) >= device_count)) {
+    std::string message =
+        "device_lead_allocator " + std::to_string(*device_lead_allocator) +
+        " is out of range for " + std::to_string(device_count) + " device(s)";
+    throw RaiseValueError(message.c_str());
+  }
   iree_hal_device_group_t* device_group = nullptr;
   bool owns_device_group = false;
   if (device) {
     device_group = device.value()->device_group();
-  } else if (devices && py::len(*devices) == 1) {
-    HalDevice* single_device = py::cast<HalDevice*>((*devices)[0]);
-    device_group = single_device->device_group();
+  } else if (device_count == 1) {
+    device_group = devices->front().device_group();
   } else {
     // Build a device group from the provided device(s).
     iree_async_frontier_tracker_t* frontier_tracker = nullptr;
@@ -1305,17 +1333,24 @@ VmModule CreateHalModule(
     iree_hal_device_group_builder_t group_builder;
     iree_hal_device_group_builder_initialize(&group_builder, frontier_tracker);
     DeviceGroupBuilderReleaser group_builder_releaser(&group_builder);
-    for (auto devicesIt = devices->begin(); devicesIt != devices->end();
-         ++devicesIt) {
-      CheckApiStatus(
-          iree_hal_device_group_builder_add_device(
-              &group_builder, py::cast<HalDevice*>(*devicesIt)->raw_ptr()),
-          "Error adding device to group builder");
+    for (HalDevice& group_device : *devices) {
+      CheckApiStatus(iree_hal_device_group_builder_add_device(
+                         &group_builder, group_device.raw_ptr()),
+                     "Error adding device to group builder");
     }
     CheckApiStatus(iree_hal_device_group_builder_finalize(
                        &group_builder, iree_allocator_system(), &device_group),
                    "Error creating device group");
     owns_device_group = true;
+  }
+
+  iree_hal_module_device_policy_t device_policy =
+      iree_hal_module_device_policy_default();
+  if (device_lead_allocator) {
+    // The module retains the device group and with it the lead device.
+    device_policy.allocator_select.fn = SelectLeadDeviceAllocator;
+    device_policy.allocator_select.user_data =
+        iree_hal_device_group_device_at(device_group, *device_lead_allocator);
   }
 
   iree_hal_module_debug_sink_t iree_hal_module_debug_sink =
@@ -1326,8 +1361,8 @@ VmModule CreateHalModule(
 
   iree_vm_module_t* module = NULL;
   iree_status_t status = iree_hal_module_create(
-      instance->raw_ptr(), iree_hal_module_device_policy_default(),
-      device_group, IREE_HAL_MODULE_FLAG_NONE, iree_hal_module_debug_sink,
+      instance->raw_ptr(), device_policy, device_group,
+      IREE_HAL_MODULE_FLAG_NONE, iree_hal_module_debug_sink,
       iree_allocator_system(), &module);
   if (owns_device_group) {
     iree_hal_device_group_release(device_group);
@@ -1463,7 +1498,8 @@ void SetupHalBindings(nanobind::module_ m) {
   // Built-in module creation.
   m.def("create_hal_module", &CreateHalModule, py::arg("instance"),
         py::arg("device") = py::none(), py::arg("devices") = py::none(),
-        py::arg("debug_sink") = py::none());
+        py::arg("debug_sink") = py::none(),
+        py::arg("device_lead_allocator") = py::none());
 
   // Enums.
   py::enum_<enum iree_hal_memory_type_bits_t>(m, "MemoryType",

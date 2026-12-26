@@ -43,6 +43,32 @@ def create_simple_mul_module(instance):
     return m
 
 
+def compile_select_allocator_binary():
+    """Compiles a function that returns the index of the device that is selected
+    to allocate from two candidates, given by their device indices."""
+    return iree.compiler.compile_str(
+        """
+        func.func @select_allocator(%index0: i64, %index1: i64) -> i64 {
+          %ordinal0 = arith.index_cast %index0 : i64 to index
+          %ordinal1 = arith.index_cast %index1 : i64 to index
+          %device0 = hal.devices.get %ordinal0 : !hal.device
+          %device1 = hal.devices.get %ordinal1 : !hal.device
+          %type = hal.memory_type<HostLocal> : i32
+          %usage = hal.buffer_usage<Transfer> : i32
+          // The queue affinities only identify the selected candidate.
+          %device, %index = hal.allocator.select
+              from([
+                (%device0, %index0 : !hal.device, i64),
+                (%device1, %index1 : !hal.device, i64)
+              ])
+              type(%type) usage(%usage) : !hal.device, i64
+          return %index : i64
+        }
+        """,
+        target_backends=iree.compiler.core.DEFAULT_TESTING_BACKENDS,
+    )
+
+
 class SystemApiTest(unittest.TestCase):
     def test_non_existing_driver(self):
         with self.assertRaisesRegex(ValueError, "No device found from list"):
@@ -55,6 +81,62 @@ class SystemApiTest(unittest.TestCase):
         config1 = iree.runtime.Config("nothere1,local-sync")
         config2 = iree.runtime.Config("nothere1,local-sync")
         self.assertIs(config1.device, config2.device)
+
+    def test_multiple_devices(self):
+        devices = [
+            iree.runtime.get_device("local-task"),
+            iree.runtime.get_device("local-sync"),
+        ]
+        binary = compile_select_allocator_binary()
+        for lead in (0, 1):
+            with self.subTest(lead=lead):
+                config = iree.runtime.Config(
+                    devices=devices, device_lead_allocator=lead
+                )
+                self.assertEqual(config.devices, tuple(devices))
+                self.assertIs(config.device, devices[lead])
+                module = iree.runtime.VmModule.copy_buffer(config.vm_instance, binary)
+                select_allocator = iree.runtime.load_vm_module(
+                    module, config
+                ).select_allocator
+                # The lead device is selected wherever it is listed.
+                self.assertEqual(select_allocator(0, 1), lead)
+                self.assertEqual(select_allocator(1, 0), lead)
+                # The first candidate is selected if the lead device is not listed.
+                other = 1 - lead
+                self.assertEqual(select_allocator(other, other), other)
+
+    def test_hal_module_without_lead_allocator(self):
+        # Without a lead device the first candidate is selected.
+        devices = [
+            iree.runtime.get_device("local-task"),
+            iree.runtime.get_device("local-sync"),
+        ]
+        instance = iree.runtime.VmInstance()
+        hal_module = iree.runtime.create_hal_module(instance, devices=devices)
+        module = iree.runtime.VmModule.copy_buffer(
+            instance, compile_select_allocator_binary()
+        )
+        context = iree.runtime.VmContext(instance, modules=[hal_module, module])
+        select_allocator = iree.runtime.FunctionInvoker(
+            context, devices[0], module.lookup_function("select_allocator")
+        )
+        self.assertEqual(select_allocator(0, 1), 0)
+        self.assertEqual(select_allocator(1, 0), 1)
+
+    def test_config_rejects_invalid_devices(self):
+        device = iree.runtime.get_device("local-task")
+        for kwargs in (
+            {"driver_name": "local-task", "device": device},
+            {"driver_name": "local-task", "devices": [device]},
+            {"device": device, "devices": [device]},
+            {"devices": []},
+            {"devices": [device], "device_lead_allocator": 1},
+            {"devices": [device], "device_lead_allocator": -1},
+            {"device": device, "device_lead_allocator": 1},
+        ):
+            with self.subTest(kwargs=kwargs), self.assertRaises(ValueError):
+                iree.runtime.Config(**kwargs)
 
     def test_empty_dynamic(self):
         ctx = iree.runtime.SystemContext()

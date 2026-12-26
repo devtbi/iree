@@ -228,6 +228,11 @@ class VmTest(unittest.TestCase):
         module = iree.runtime.create_hal_module(self.instance, devices=devices)
         assert isinstance(module, iree.runtime.VmModule)
 
+    def test_create_vm_module_rejects_invalid_device(self):
+        # None must raise and not crash the process.
+        with self.assertRaises(TypeError):
+            iree.runtime.create_hal_module(self.instance, devices=[self.device, None])
+
 
 if __name__ == "__main__":
     logging.basicConfig(level=logging.DEBUG)
