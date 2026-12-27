@@ -143,6 +143,7 @@ iree_py_library(
     "iree/runtime/function.py"
     "iree/runtime/io.py"
     "iree/runtime/model_function.py"
+    "iree/runtime/model_loading.py"
     "iree/runtime/model_runtime.py"
     "iree/runtime/plugins.py"
     "iree/runtime/system_api.py"
@@ -446,7 +447,7 @@ if(IREE_BUILD_TESTS)
     ERROR_STRIP_TRAILING_WHITESPACE
   )
   if(_core_requirements_result EQUAL 0)
-    set(_core_tests device_tensor devices drivers plugins)
+    set(_core_tests device_tensor devices drivers model_loading plugins)
     # As above, these also use compiler APIs.
     if(IREE_BUILD_COMPILER AND IREE_BUILD_BUNDLED_LLVM)
       list(APPEND _core_tests model_function model_runtime)

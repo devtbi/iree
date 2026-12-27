@@ -10,10 +10,18 @@ import tempfile
 import unittest
 
 import iree.compiler
+from iree.core.config import CompileConfig
+from iree.core.result import CompileResult
 import iree.runtime as rt
+from iree.runtime.devices import HalDeviceCache
 from iree.runtime.drivers import DriverList
 from iree.runtime.exceptions import ModelRuntimeError
+from iree.runtime.model_loading import (
+    create_model_runtime,
+    get_model_function_names,
+)
 from iree.runtime.model_runtime import ModelRuntime, default_device
+from iree.runtime.tensor_utils import from_any
 import numpy as np
 
 DOUBLE_MODEL = """
@@ -139,6 +147,67 @@ class ModelRuntimeTest(ModelTestCase):
                 self.createRuntime(b"abcd")
             errors.append(error.exception)
         self.assertIsNot(errors[0], errors[1])
+
+
+class CreateModelRuntimeTest(ModelTestCase):
+    def testModule(self):
+        runtime = create_model_runtime(self.double_model)
+        self.assertIs(runtime.device, default_device("local-task"))
+        result = runtime.get_function_by_name("main")(INPUT)
+        np.testing.assert_array_equal(result.numpy(), [2, 2, 2, 2])
+
+    def testCompileResult(self):
+        config = CompileConfig(
+            target_device=["local"],
+            drivers=["local-sync"],
+            runtime_flags=["--task_topology_group_count=1"],
+        )
+        result = CompileResult(
+            vmfb=self.scale_model,
+            compile_config=config,
+            encoded_irpa=self.parameters,
+            entry_function_name="main",
+        )
+        for model in (result, result.save(self.directory)):
+            with self.subTest(type=type(model)):
+                runtime = create_model_runtime(model)
+                self.assertIs(runtime.driver, DriverList.CPU_SYNC)
+                tensor = runtime.get_entry_function()(INPUT)
+                np.testing.assert_array_equal(tensor.numpy(), [1, 2, 3, 4])
+
+    def testSeveralDevices(self):
+        drivers = (DriverList.CPU, DriverList.CPU_SYNC)
+        for lead_allocator, driver in enumerate(drivers):
+            with self.subTest(lead_allocator=lead_allocator):
+                runtime = create_model_runtime(
+                    self.double_model, drivers, device_lead_allocator=lead_allocator
+                )
+                self.assertEqual(
+                    runtime.devices,
+                    tuple(HalDeviceCache.get_default(driver) for driver in drivers),
+                )
+                self.assertIs(runtime.device, runtime.devices[lead_allocator])
+                self.assertIs(runtime.driver, driver)
+                main = runtime.get_function_by_name("main")
+                result = main(from_any(INPUT, runtime.device))
+                self.assertIs(result.device, runtime.device)
+                np.testing.assert_array_equal(result.numpy(), [2, 2, 2, 2])
+
+    def testResultOutlivesRuntime(self):
+        for keep in (lambda result: result, rt.DeviceTensor.numpy):
+            runtime = create_model_runtime(self.double_model)
+            result = keep(runtime.get_function_by_name("main")(INPUT))
+            del runtime
+            HalDeviceCache.clear()
+            gc.collect()
+            np.testing.assert_array_equal(np.asarray(result), [2, 2, 2, 2])
+            # Aborts if the device was deleted before its buffer.
+            del result
+            gc.collect()
+
+    def testGetModelFunctionNames(self):
+        # The parameters of the model are not needed for this.
+        self.assertEqual(get_model_function_names(self.scale_model), ["main", "__init"])
 
 
 if __name__ == "__main__":

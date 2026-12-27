@@ -2,6 +2,28 @@
 
 This package provides an API for running compiled IREE binaries and interfacing with the hardware-abstraction-layer.
 
+## Run a compiled model
+
+`iree.runtime.model_loading` loads what `iree.compiler.driver.compile` returns:
+the `CompileResult`, the path of its `metadata.json`, or only the compiled module.
+
+```python
+from pathlib import Path
+
+import numpy as np
+
+from iree.runtime.model_loading import create_model_runtime
+
+runtime = create_model_runtime(Path("compiled/metadata.json"))
+main = runtime.get_function_by_name("main")
+result = main(np.ones(4, dtype=np.float32))
+print(result.numpy())
+```
+
+The devices and the encoded parameters come from the compile result. Functions take
+NumPy arrays, `DeviceTensor`s and the tensors of other libraries that support DLPack.
+They return `DeviceTensor`s.
+
 ## Plugins
 
 A package can add device drivers and tensor types. It declares its plugin module in its

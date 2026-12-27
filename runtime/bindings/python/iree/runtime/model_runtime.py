@@ -46,6 +46,10 @@ class ModelRuntime:
 
     Raises:
         ModelRuntimeError: If the model cannot be loaded.
+
+    Note:
+        To load a compile result, use
+        iree.runtime.model_loading.create_model_runtime() instead.
     """
 
     @catch_errors("Failed to load model")
