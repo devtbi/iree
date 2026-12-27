@@ -21,8 +21,30 @@ print(result.numpy())
 ```
 
 The devices and the encoded parameters come from the compile result. Functions take
-NumPy arrays, `DeviceTensor`s and the tensors of other libraries that support DLPack.
-They return `DeviceTensor`s.
+NumPy arrays, PyTorch tensors, `DeviceTensor`s and the tensors of other libraries that
+support DLPack. They return `DeviceTensor`s.
+
+### PyTorch
+
+`DeviceTensor.torch()` returns the contents as a PyTorch tensor:
+
+```python
+result = main(torch.ones(4)).torch()
+```
+
+The extra `iree-base-runtime[torch]` installs PyTorch. The runtime does not import it
+before the first conversion.
+
+### Copies
+
+Arguments are imported through DLPack and share the memory of the tensor. They are copied
+if the tensor is not contiguous, if its memory is not aligned to
+`iree.runtime.HEAP_BUFFER_ALIGNMENT`, if it is a conjugated or negated view, or if the
+model runs on another device than the CPU.
+
+`DeviceTensor.numpy()` and `DeviceTensor.torch()` share the memory of the result if
+`DeviceTensor.is_mappable()` returns True, as on CPU devices. Otherwise, they return a
+copy in host memory.
 
 ## Plugins
 

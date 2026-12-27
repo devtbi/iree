@@ -6,7 +6,10 @@
 
 import gc
 from pathlib import Path
+import subprocess
+import sys
 import tempfile
+import textwrap
 import unittest
 
 import iree.compiler
@@ -204,6 +207,24 @@ class CreateModelRuntimeTest(ModelTestCase):
             # Aborts if the device was deleted before its buffer.
             del result
             gc.collect()
+
+    def testDoesNotImportTorch(self):
+        code = """
+            import sys
+            class RejectTorch:
+                def find_spec(name, path, target=None):
+                    assert name != "torch"
+            sys.meta_path.insert(0, RejectTorch)
+            from pathlib import Path
+            import numpy as np
+            from iree.runtime.model_loading import create_model_runtime
+            runtime = create_model_runtime(Path(sys.argv[1]))
+            main = runtime.get_function_by_name("main")
+            main(np.ones(4, dtype=np.float32)).numpy()
+            """
+        subprocess.run(
+            [sys.executable, "-c", textwrap.dedent(code), self.double_model], check=True
+        )
 
     def testGetModelFunctionNames(self):
         # The parameters of the model are not needed for this.

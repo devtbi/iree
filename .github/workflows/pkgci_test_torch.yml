@@ -170,10 +170,11 @@ jobs:
           ./build_tools/pkgci/setup_venv.py ${VENV_DIR} \
             --artifact-path=${PACKAGE_DOWNLOAD_DIR} \
             --fetch-gh-workflow="${ARTIFACT_RUN_ID}"
-      - name: Install torch importer test requirements
+      - name: Install torch test requirements
         run: |
           source ${VENV_DIR}/bin/activate
           python -m pip install -r integrations/torch/python/test/requirements.txt
+          python -m pip install --require-hashes --only-binary=:all: -r core/python/requirements.txt
       - name: Run torch importer tests
         run: |
           source ${VENV_DIR}/bin/activate
@@ -183,3 +184,7 @@ jobs:
             exit 0
           fi
           pytest integrations/torch/python/test -rpfE --durations=20
+      - name: Run torch tests of the runtime
+        run: |
+          source ${VENV_DIR}/bin/activate
+          pytest runtime/bindings/python/tests/torch_interop_test.py -rpfE --durations=20

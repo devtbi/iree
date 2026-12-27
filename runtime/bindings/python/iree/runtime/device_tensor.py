@@ -6,7 +6,7 @@
 """Tensors on HAL devices that are exchanged with other libraries."""
 
 import dataclasses
-from typing import Any, cast
+from typing import TYPE_CHECKING, Any, cast
 
 import numpy as np
 
@@ -22,6 +22,10 @@ from ._binding import (
 from .array_interop import DeviceArray, asdevicearray
 from .devices import DLPackDevice, driver_from_hal_device
 from .drivers import DLDeviceType, Driver
+
+if TYPE_CHECKING:
+    # `torch` is a method in the class below.
+    from torch import Tensor as TorchTensor  # pyright: ignore[reportMissingImports]
 
 __all__ = ["DeviceTensor"]
 
@@ -111,6 +115,27 @@ class DeviceTensor:
         a copy otherwise.
         """
         return self.to_host().asarray(self.shape, self.dtype)
+
+    def torch(self) -> "TorchTensor":
+        """Returns the contents as a PyTorch tensor.
+
+        The PyTorch tensor shares the memory of the tensor if `is_mappable()` returns
+        True, as on CPU devices, and is a copy in host memory otherwise.
+
+        Raises:
+            ImportError: If PyTorch is not installed.
+        """
+        try:
+            from .torch_interop import to_torch
+        except ModuleNotFoundError as e:
+            if e.name != "torch":
+                raise
+            raise ModuleNotFoundError(
+                "PyTorch is not installed. The extra `iree-base-runtime[torch]` "
+                "installs it",
+                name="torch",
+            ) from e
+        return to_torch(self)
 
     def __array__(
         self, dtype: np.dtype | None = None, copy: bool | None = None

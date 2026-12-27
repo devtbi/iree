@@ -739,4 +739,9 @@ setup(
         "numpy",
         "ml_dtypes",
     ],
+    extras_require={
+        "torch": [
+            "torch>=2.13",
+        ],
+    },
 )

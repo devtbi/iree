@@ -7,6 +7,7 @@
 
 from collections.abc import Callable
 import logging
+import sys
 from typing import Any
 
 from iree.core.plugins import merge_plugin_mappings
@@ -127,7 +128,7 @@ def _from_any_trust_device(
     importers = merge_plugin_mappings(
         "tensor importer",
         # Those of plugins come first, their types may be subclasses of the others.
-        [*get_plugin_manager().hook.add_tensor_importer(), _IMPORTERS],
+        [*get_plugin_manager().hook.add_tensor_importer(), _get_builtin_importers()],
     )
     for tensor_type, importer in importers.items():
         if isinstance(tensor, tensor_type):
@@ -188,7 +189,23 @@ def _from_numpy_trust_device(
     return _from_dlpack(array, device, memory_type, memory_access)
 
 
-# Importers for types that need more than their DLPack support.
-_IMPORTERS: dict[type, TensorImporter] = {
-    np.ndarray: _from_numpy_trust_device,
-}
+def _from_torch_trust_device(
+    tensor: Any,
+    device: HalDevice,
+    memory_type: MemoryType | int,
+    memory_access: MemoryAccess | int,
+) -> DeviceTensor:
+    from .torch_interop import from_torch_trust_device
+
+    return from_torch_trust_device(tensor, device, memory_type, memory_access)
+
+
+def _get_builtin_importers() -> dict[type, TensorImporter]:
+    """Returns importers for types that need more than their DLPack support."""
+    importers: dict[type, TensorImporter] = {np.ndarray: _from_numpy_trust_device}
+    # Not imported here, because its tensors only exist after somebody imported it. The
+    # class is also missing while another thread imports PyTorch.
+    torch_tensor = getattr(sys.modules.get("torch"), "Tensor", None)
+    if torch_tensor is not None:
+        importers[torch_tensor] = _from_torch_trust_device
+    return importers

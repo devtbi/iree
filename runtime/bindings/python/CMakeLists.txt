@@ -149,6 +149,7 @@ iree_py_library(
     "iree/runtime/system_api.py"
     "iree/runtime/system_setup.py"
     "iree/runtime/tensor_utils.py"
+    "iree/runtime/torch_interop.py"
     "iree/runtime/typing.py"
     "iree/runtime/version.py"
     "iree/_runtime/__init__.py"
@@ -439,6 +440,7 @@ if(IREE_BUILD_COMPILER AND IREE_BUILD_BUNDLED_LLVM)
 endif()
 
 # These tests use iree.core, whose dependencies need not be installed.
+# tests/torch_interop_test.py also needs PyTorch and only runs in pkgci_test_torch.yml.
 if(IREE_BUILD_TESTS)
   execute_process(
     COMMAND "${Python3_EXECUTABLE}" -B "${IREE_SOURCE_DIR}/core/python/check_requirements.py"

@@ -358,6 +358,14 @@ class ImportTest(DeviceTensorTest):
         with self.assertRaisesRegex(BufferError, "ordinal unavailable"):
             DeviceTensor(mock.Mock(), device).__dlpack_device__()
 
+    def testTorchIsNotImported(self):
+        array = np.arange(3)
+        # The empty module is what other threads see while one imports PyTorch.
+        for module in (None, type(sys)("torch")):
+            with self.subTest(module=module):
+                with mock.patch.dict(sys.modules, {"torch": module}):
+                    self.assertArray(from_any(array, self.device).numpy(), array)
+
     def testForeignDeviceIsRejected(self):
         for device_type, name in ((DLDeviceType.VULKAN, "VULKAN"), (16, "16")):
             with self.subTest(device_type=name):
@@ -492,6 +500,16 @@ class ExportTest(DeviceTensorTest):
         )
         self.assertArray(copied.numpy(), tensor.numpy())
         self.assertFalse(np.shares_memory(copied.numpy(), tensor.numpy()))
+
+    def testTorchIsNotInstalled(self):
+        tensor = DeviceTensor.from_numpy(np.arange(3), self.device)
+        with mock.patch.dict(sys.modules, {"torch": None}):
+            sys.modules.pop("iree.runtime.torch_interop", None)
+            with self.assertRaisesRegex(
+                ImportError, r"iree-base-runtime\[torch\]"
+            ) as error:
+                tensor.torch()
+            self.assertIsInstance(error.exception.__cause__, ModuleNotFoundError)
 
     def testDLPackUnsupportedElementType(self):
         tensor = DeviceTensor.from_numpy(

@@ -390,6 +390,23 @@ class ImportTest(unittest.TestCase):
             """
         subprocess.run([sys.executable, "-c", textwrap.dedent(code)], check=True)
 
+    def testRuntimeDoesNotImportTorch(self):
+        # Neither if it is installed nor to find out whether it is.
+        code = """
+            import sys
+            class RejectTorch:
+                def find_spec(name, path, target=None):
+                    assert name != "torch"
+            sys.meta_path.insert(0, RejectTorch)
+            import numpy as np
+            import iree.runtime
+            import iree.runtime.model_loading
+            from iree.runtime.tensor_utils import from_any
+            device = iree.runtime.get_device("local-sync")
+            from_any(np.ones(4, dtype=np.float32), device).numpy()
+            """
+        subprocess.run([sys.executable, "-c", textwrap.dedent(code)], check=True)
+
 
 if __name__ == "__main__":
     unittest.main()
