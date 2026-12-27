@@ -1937,6 +1937,9 @@ void SetupHalBindings(nanobind::module_ m) {
       py::arg("buffer"), py::arg("shape"), py::arg("element_type"),
       py::keep_alive<1, 2>());
   hal_buffer_view
+      .def(
+          "_keep_device_alive", [](HalBufferView& self, HalDevice& device) {},
+          py::arg("device"), py::keep_alive<1, 2>())
       .def("map", HalMappedMemory::CreateFromBufferView, py::keep_alive<0, 1>())
       .def("get_buffer", HalBuffer::CreateFromBufferView,
            py::keep_alive<0, 1>())

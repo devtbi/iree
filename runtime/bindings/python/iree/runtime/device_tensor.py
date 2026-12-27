@@ -43,6 +43,11 @@ class DeviceTensor:
     buffer_view: HalBufferView
     device: HalDevice
 
+    def __post_init__(self) -> None:
+        # Buffers use their device when they are released, but do not retain it.
+        # Those that a call returns have no other link to it.
+        self.buffer_view._keep_device_alive(self.device)
+
     @classmethod
     def from_numpy(
         cls,

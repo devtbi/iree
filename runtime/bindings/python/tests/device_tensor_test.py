@@ -25,6 +25,8 @@ from iree.runtime import (
     HalElementType,
     MemoryAccess,
     MemoryType,
+    VmInstance,
+    VmVariantList,
     flags,
     system_setup,
 )
@@ -615,6 +617,28 @@ class LifetimeTest(DeviceTensorTest):
         del buffer_views
         gc.collect()
         self.assertEqual(sys.getrefcount(device), references)
+
+    def testBufferViewsFromTheVmKeepTheDevice(self):
+        # As for the results of calls, which come without their device.
+        _instance = VmInstance()  # Registers the type of the buffer view.
+        device = create_cpu_device()
+        references = sys.getrefcount(device)
+        results = VmVariantList(1)
+        results.push_ref(from_any(host_array([1, 2, 3]), device).buffer_view)
+        gc.collect()
+        buffer_view = results.get_variant(0).deref(HalBufferView)
+        del results
+        self.assertEqual(sys.getrefcount(device), references)
+
+        array = DeviceTensor(buffer_view, device).numpy()
+        del buffer_view
+        gc.collect()
+        self.assertEqual(sys.getrefcount(device), references + 1)
+        del device
+        gc.collect()
+        self.assertArray(array, np.array([1, 2, 3], dtype=np.float32))
+        del array
+        gc.collect()
 
     def testSharedMemoryIsReleasedOnAnotherThread(self):
         array = host_array([1, 2, 3])
