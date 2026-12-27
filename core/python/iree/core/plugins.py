@@ -42,7 +42,7 @@ host.
 
 import importlib.metadata
 import warnings
-from collections.abc import Iterable, Mapping
+from collections.abc import Hashable, Iterable, Mapping
 from types import ModuleType
 from typing import TypeVar
 
@@ -62,6 +62,7 @@ _PROJECT_NAME = "iree"
 hookspec = pluggy.HookspecMarker(_PROJECT_NAME)
 hookimpl = pluggy.HookimplMarker(_PROJECT_NAME)
 
+_K = TypeVar("_K", bound=Hashable)
 _T = TypeVar("_T")
 
 
@@ -141,8 +142,8 @@ def _load_entry_point_plugins(manager: pluggy.PluginManager, group: str) -> None
 
 
 def merge_plugin_mappings(
-    kind: str, mappings: Iterable[Mapping[str, _T]]
-) -> dict[str, _T]:
+    kind: str, mappings: Iterable[Mapping[_K, _T]]
+) -> dict[_K, _T]:
     """Merge the mappings that the plugins returned from a hook.
 
     ``kind`` names the values in the error message, for example ``"importer"``.
@@ -150,7 +151,7 @@ def merge_plugin_mappings(
     Raises:
         ValueError: If more than one plugin provides a value for a name.
     """
-    merged: dict[str, _T] = {}
+    merged: dict[_K, _T] = {}
     for mapping in mappings:
         for name, value in mapping.items():
             if name in merged:

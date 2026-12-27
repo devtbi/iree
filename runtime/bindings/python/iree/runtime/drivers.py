@@ -8,6 +8,7 @@
 import abc
 import dataclasses
 import enum
+import threading
 
 __all__ = [
     "DLDeviceType",
@@ -98,7 +99,11 @@ class DriverList:
 
 
 class DriverRegistry:
-    """The drivers whose devices can hold a `DeviceTensor`."""
+    """The drivers whose devices can hold a `DeviceTensor`.
+
+    Its first use registers the drivers of the installed plugins, see
+    `iree.runtime.plugins`.
+    """
 
     _registry: dict[str, Driver] = {
         driver.get_id(): driver
@@ -125,6 +130,11 @@ class DriverRegistry:
         )
     }
 
+    _plugins_loaded = False
+    _lock = threading.Lock()
+    # `active` is set in a thread that loads the plugins, which may use the registry.
+    _loading = threading.local()
+
     @classmethod
     def get_driver(cls, driver_id: str) -> Driver:
         """Returns the driver with an identifier.
@@ -132,6 +142,7 @@ class DriverRegistry:
         Raises:
             KeyError: If the driver is not registered.
         """
+        cls._load_plugins()
         driver = cls._registry.get(driver_id)
         if driver is None:
             raise KeyError(
@@ -143,6 +154,7 @@ class DriverRegistry:
     @classmethod
     def get_drivers(cls) -> tuple[Driver, ...]:
         """Returns all registered drivers."""
+        cls._load_plugins()
         return tuple(cls._registry.values())
 
     @classmethod
@@ -152,6 +164,7 @@ class DriverRegistry:
         Raises:
             KeyError: If no driver is registered for the type.
         """
+        cls._load_plugins()
         driver = cls._dlpack_to_driver_map.get(dlpack_type)
         if driver is None:
             raise KeyError(
@@ -166,5 +179,43 @@ class DriverRegistry:
 
         It replaces a driver with the same identifier.
         """
-        cls._registry[driver.get_id()] = driver
-        cls._dlpack_to_driver_map[driver.get_dltype()] = driver
+        # First, because their drivers would replace this one otherwise.
+        cls._load_plugins()
+        cls._register(driver, driver.get_id(), driver.get_dltype())
+
+    @classmethod
+    def _register(
+        cls, driver: Driver, driver_id: str, dlpack_type: DLDeviceType | int
+    ) -> None:
+        cls._registry[driver_id] = driver
+        cls._dlpack_to_driver_map[dlpack_type] = driver
+
+    @classmethod
+    def _load_plugins(cls) -> None:
+        """Registers the drivers of all plugins, or none if one of them fails."""
+        if cls._plugins_loaded or getattr(cls._loading, "active", False):
+            return
+        # Not at the top, because `import iree.runtime` does not need `iree.core`.
+        from .plugins import get_plugin_manager
+
+        cls._loading.active = True
+        try:
+            # Without the lock: a thread that imports a plugin module could wait for
+            # it, while this one waits for the import. Two threads may both call the
+            # hooks, the first result is used.
+            manager = get_plugin_manager()
+            drivers = [
+                (driver, driver.get_id(), driver.get_dltype())
+                for plugin_drivers in manager.hook.register_runtime_drivers()
+                for driver in plugin_drivers
+            ]
+        except Exception as e:
+            # A KeyError would look like an unknown driver.
+            raise RuntimeError("Cannot register the drivers of a plugin") from e
+        finally:
+            cls._loading.active = False
+        with cls._lock:
+            if not cls._plugins_loaded:
+                for driver in drivers:
+                    cls._register(*driver)
+                cls._plugins_loaded = True

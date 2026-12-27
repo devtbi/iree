@@ -7,7 +7,8 @@
   "stubPath": "typings",
   "reportMissingModuleSource": "none",
   "extraPaths": [
-    "."
+    ".",
+    "../../../core/python"
   ],
   "exclude": [
     "**/__pycache__",

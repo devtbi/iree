@@ -32,11 +32,11 @@ incrementally generate Python packages without rebuilding.
 To build a wheel that can be installed on the same Python version and OS:
 
 ```
-python -m pip wheel runtime/
+python -m pip wheel --no-deps core/python/ runtime/
 ```
 
 To directly install:
 
 ```
-python -m pip install runtime/
+python -m pip install core/python/ runtime/
 ```

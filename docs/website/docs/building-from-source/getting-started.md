@@ -424,7 +424,7 @@ through creating an editable wheel or through extending `PYTHONPATH`.
 
 This method links the files in your build tree into your Python package directory
 as an editable wheel. `iree.core` is pure Python and is installed from the
-source tree. Install it first so the compiler uses the local core package.
+source tree. Install it first so the compiler and runtime use the local core package.
 
 === ":fontawesome-brands-linux: Linux"
 

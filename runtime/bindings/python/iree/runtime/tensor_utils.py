@@ -9,6 +9,7 @@ from collections.abc import Callable
 import logging
 from typing import Any
 
+from iree.core.plugins import merge_plugin_mappings
 import numpy as np
 
 from ._binding import (
@@ -26,13 +27,14 @@ from .devices import (
     driver_from_hal_device,
 )
 from .drivers import DLDeviceType, device_type_name
+from .plugins import get_plugin_manager
 
-__all__ = ["from_any", "from_numpy"]
+__all__ = ["TensorImporter", "from_any", "from_numpy"]
 
 _LOGGER = logging.getLogger(__name__)
 
 # Imports a tensor on a device that can access its memory.
-_TensorImporter = Callable[
+TensorImporter = Callable[
     [Any, HalDevice, MemoryType | int, MemoryAccess | int], DeviceTensor
 ]
 
@@ -122,7 +124,12 @@ def _from_any_trust_device(
     memory_access: MemoryAccess | int,
 ) -> DeviceTensor:
     """Imports a tensor on a device that can access its memory."""
-    for tensor_type, importer in _IMPORTERS.items():
+    importers = merge_plugin_mappings(
+        "tensor importer",
+        # Those of plugins come first, their types may be subclasses of the others.
+        [*get_plugin_manager().hook.add_tensor_importer(), _IMPORTERS],
+    )
+    for tensor_type, importer in importers.items():
         if isinstance(tensor, tensor_type):
             return importer(tensor, device, memory_type, memory_access)
     return _from_dlpack(tensor, device, memory_type, memory_access)
@@ -182,6 +189,6 @@ def _from_numpy_trust_device(
 
 
 # Importers for types that need more than their DLPack support.
-_IMPORTERS: dict[type, _TensorImporter] = {
+_IMPORTERS: dict[type, TensorImporter] = {
     np.ndarray: _from_numpy_trust_device,
 }

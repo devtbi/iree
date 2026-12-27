@@ -141,6 +141,7 @@ iree_py_library(
     "iree/runtime/flags.py"
     "iree/runtime/function.py"
     "iree/runtime/io.py"
+    "iree/runtime/plugins.py"
     "iree/runtime/system_api.py"
     "iree/runtime/system_setup.py"
     "iree/runtime/tensor_utils.py"
@@ -329,27 +330,6 @@ iree_py_test(
 
 iree_py_test(
   NAME
-    device_tensor_test
-  SRCS
-    "tests/device_tensor_test.py"
-)
-
-iree_py_test(
-  NAME
-    devices_test
-  SRCS
-    "tests/devices_test.py"
-)
-
-iree_py_test(
-  NAME
-    drivers_test
-  SRCS
-    "tests/drivers_test.py"
-)
-
-iree_py_test(
-  NAME
     dtypes_test
   SRCS
     "tests/dtypes_test.py"
@@ -452,6 +432,31 @@ if(IREE_BUILD_COMPILER AND IREE_BUILD_BUNDLED_LLVM)
     SRCS
       "tests/vm_test.py"
   )
+endif()
+
+# These tests use iree.core, whose dependencies need not be installed.
+if(IREE_BUILD_TESTS)
+  execute_process(
+    COMMAND "${Python3_EXECUTABLE}" -B "${IREE_SOURCE_DIR}/core/python/check_requirements.py"
+    RESULT_VARIABLE _core_requirements_result
+    ERROR_VARIABLE _core_requirements_error
+    ERROR_STRIP_TRAILING_WHITESPACE
+  )
+  if(_core_requirements_result EQUAL 0)
+    foreach(_test device_tensor devices drivers plugins)
+      iree_local_py_test(
+        NAME
+          "${_test}_test"
+        SRC
+          "tests/${_test}_test.py"
+        PACKAGE_DIRS
+          "${IREE_BINARY_DIR}/runtime/bindings/python"
+          "${IREE_SOURCE_DIR}/core/python"
+      )
+    endforeach()
+  else()
+    message(STATUS "Skipping the runtime tests that use iree.core: ${_core_requirements_error}")
+  endif()
 endif()
 
 iree_py_test(

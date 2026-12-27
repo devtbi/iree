@@ -218,7 +218,7 @@ function build_iree_runtime() {
   IREE_RUNTIME_BUILD_TRACY=ON IREE_RUNTIME_BUILD_TRACY_TOOLS=ON \
   IREE_HAL_DRIVER_HIP=ON \
   IREE_HAL_DRIVER_CUDA="${enable_cuda}" \
-  build_wheel runtime/
+  build_wheel runtime/ --no-deps
 }
 
 function build_iree_compiler() {
