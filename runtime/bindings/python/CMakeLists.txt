@@ -138,9 +138,12 @@ iree_py_library(
     "iree/runtime/devices.py"
     "iree/runtime/drivers.py"
     "iree/runtime/dtypes.py"
+    "iree/runtime/exceptions.py"
     "iree/runtime/flags.py"
     "iree/runtime/function.py"
     "iree/runtime/io.py"
+    "iree/runtime/model_function.py"
+    "iree/runtime/model_runtime.py"
     "iree/runtime/plugins.py"
     "iree/runtime/system_api.py"
     "iree/runtime/system_setup.py"
@@ -443,13 +446,19 @@ if(IREE_BUILD_TESTS)
     ERROR_STRIP_TRAILING_WHITESPACE
   )
   if(_core_requirements_result EQUAL 0)
-    foreach(_test device_tensor devices drivers plugins)
+    set(_core_tests device_tensor devices drivers plugins)
+    # As above, these also use compiler APIs.
+    if(IREE_BUILD_COMPILER AND IREE_BUILD_BUNDLED_LLVM)
+      list(APPEND _core_tests model_function model_runtime)
+    endif()
+    foreach(_test IN LISTS _core_tests)
       iree_local_py_test(
         NAME
           "${_test}_test"
         SRC
           "tests/${_test}_test.py"
         PACKAGE_DIRS
+          "${IREE_BINARY_DIR}/compiler/bindings/python"
           "${IREE_BINARY_DIR}/runtime/bindings/python"
           "${IREE_SOURCE_DIR}/core/python"
       )
