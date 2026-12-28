@@ -30,7 +30,7 @@ app = typer.Typer(
 
 _FRAMEWORK_HELP = (
     "Name of an installed importer plugin. If omitted, the framework is "
-    "detected from .onnx or .tflite files or a directory (TensorFlow)."
+    "detected from .onnx, .pt2 or .tflite files or a directory (TensorFlow)."
 )
 
 
@@ -46,6 +46,7 @@ def _detect_framework(input_path: Path) -> str | None:
     suffix = input_path.suffix.lower()
     return {
         ".onnx": "onnx",
+        ".pt2": "torch",
         ".tflite": "tflite",
     }.get(suffix)
 

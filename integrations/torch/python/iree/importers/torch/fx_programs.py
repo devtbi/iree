@@ -18,6 +18,7 @@ from pathlib import Path
 from typing import Any
 
 import torch
+import torch.export
 import torch.nn as nn
 
 from iree.importers.torch.decompositions import current_aot_decompositions

@@ -34,6 +34,12 @@ def test_detect_framework_tflite(tmp_path):
     assert _detect_framework(model) == "tflite"
 
 
+def test_detect_framework_torch(tmp_path):
+    model = tmp_path / "model.pt2"
+    model.touch()
+    assert _detect_framework(model) == "torch"
+
+
 def test_detect_framework_directory(tmp_path):
     assert _detect_framework(tmp_path) == "tensorflow"
 

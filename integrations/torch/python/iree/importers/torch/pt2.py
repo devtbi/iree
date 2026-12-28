@@ -12,9 +12,9 @@ from pathlib import Path
 
 import torch
 
+from iree.importers.torch.decomposition_table import import_decompositions
 from iree.importers.torch.exporter import ExportOutput, export
 from iree.importers.torch.fx_programs import FxPrograms
-from iree.importers.torch.import_decompositions import import_decompositions
 from iree.importers.torch.params import externalize_exported_programs
 
 __all__ = [

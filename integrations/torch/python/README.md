@@ -66,6 +66,63 @@ custom = {
 output = import_programs(programs, decompositions=custom)
 ```
 
+## Compiling a model with the driver
+
+The package registers the importer `torch` with the compile driver of
+`iree.compiler`:
+
+```python
+import torch
+from pathlib import Path
+from iree.compiler import driver
+
+model = torch.nn.Linear(64, 8)
+batch = torch.export.Dim("batch")
+result = driver.compile(
+    model,
+    (torch.randn(2, 64),),
+    dynamic_shapes={"input": {0: batch}},
+    framework="torch",
+    output_dir=Path("compiled"),
+)
+print(result.vmfb)
+```
+
+The driver accepts a `torch.nn.Module` with example arguments, an
+`ExportedProgram`, the path of a `.pt2` file, the `ExportOutput` of `export`, or
+an `FxProgramsBuilder` for a module with several functions. The programs of a
+builder are imported as they are, so add them with the import decompositions:
+
+```python
+from iree.importers.torch import FxProgramsBuilder, import_decompositions
+
+builder = FxProgramsBuilder(model)
+with import_decompositions():
+    for name, size in {"small": 1, "large": 8}.items():
+        builder.export_program(
+            type(model).forward, name=name, args=(torch.randn(size, 64),)
+        )
+driver.compile(builder, framework="torch", output_dir=Path("compiled"))
+```
+
+`iree-model` uses the same importer:
+
+```shell
+iree-model compile model.pt2 compiled/
+```
+
+Compiling with `enable_parameter_encoding=True` writes a parameter archive and
+needs `iree.runtime`, which the extra `iree-importer-torch[params]` installs.
+
+A `.pt2` file with custom operators needs the module that registers them to be
+imported before `driver.compile`, for example `torchao` for a decomposed torchao
+model. `iree-model` has no option for that, use `iree-import-torch
+--import-module` and compile its output.
+
+torchao picks the int8 matrix multiplication of a quantized model by the CPU of
+the machine that exports it. The imported module, and how fast it runs on the
+target, can therefore differ between machines.
+
 ## Testing
 
 The tests need `iree.compiler` and `iree.runtime`, from a build or from the

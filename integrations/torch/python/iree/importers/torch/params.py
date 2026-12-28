@@ -115,7 +115,8 @@ def externalize_exported_programs(
 
     written_archive: Path | None = None
     if archived and archive_path is not None:
-        written_archive = Path(archive_path)
+        # Absolute, so that it stays valid when the working directory changes.
+        written_archive = Path(archive_path).absolute()
         _write_archive(written_archive, archived)
 
     previous_traits: list[tuple[torch.Tensor, ExternalTensorTrait | None]] = []

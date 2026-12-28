@@ -1,10 +1,13 @@
 # What the tests need besides the IREE compiler and runtime packages.
 --extra-index-url https://download.pytorch.org/whl/cpu
-# iree.runtime needs it, and the CI installs the IREE wheels without their
-# dependencies.
+# The compile driver and iree.runtime need these, and the CI installs the IREE
+# wheels without their dependencies.
+dacite>=1.9.2
 ml_dtypes>=0.5.4
 numpy
+pluggy>=1.5.0
 pytest
 torch>=2.13
 # Provides the quantized weights of the tensor subclass tests.
 torchao
+typer>=0.16.0

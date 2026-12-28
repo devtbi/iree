@@ -45,7 +45,8 @@ print(result.vmfb)
 ```
 
 For a framework model, install an importer plugin and pass its framework name
-with `framework=`. To keep the import artifact, call `driver.import_model` with
+with `framework=`. The one for PyTorch, `torch`, is in the `iree-importer-torch`
+package. To keep the import artifact, call `driver.import_model` with
 its own output directory. Pass the resulting `ImportResult` or its
 `metadata.json` path to `driver.compile`. Pass `backend_config=` to select a
 registered backend or a configuration file. The default is the host CPU.

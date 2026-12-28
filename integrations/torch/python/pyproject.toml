@@ -32,6 +32,9 @@ params = ["iree-base-runtime"]
 [project.scripts]
 iree-import-torch = "iree.importers.torch.__main__:_cli_main"
 
+[project.entry-points."iree.compiler.plugins"]
+torch = "iree.importers.torch.plugin"
+
 [project.readme]
 content-type = "text/markdown"
 text = """

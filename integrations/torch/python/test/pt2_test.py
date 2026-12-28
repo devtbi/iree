@@ -13,7 +13,7 @@ from pathlib import Path
 import torch
 
 from iree.importers.torch import register_import_decomposition
-from iree.importers.torch.import_decompositions import _CUSTOM_DECOMPOSITIONS
+from iree.importers.torch.decomposition_table import _CUSTOM_DECOMPOSITIONS
 from iree.importers.torch.params import ParameterArchive
 from iree.importers.torch.pt2 import (
     import_programs,

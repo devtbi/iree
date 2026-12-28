@@ -7,7 +7,7 @@
 import sys
 
 import pytest
-from iree.importers.torch.import_decompositions import import_decompositions
+from iree.importers.torch.decomposition_table import import_decompositions
 
 
 def test_import_decompositions():
